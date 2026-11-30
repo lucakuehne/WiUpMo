@@ -188,6 +188,49 @@ public sealed class AgentLogEntry
     public required string Message { get; init; }
 }
 
+/// <summary>Art einer Anmeldung, wie es das Backend erwartet.</summary>
+public static class LogonKind
+{
+    /// <summary>Am Geraet selbst (Anmeldetyp 2).</summary>
+    public const string Console = "console";
+
+    /// <summary>Per Remotedesktop (Anmeldetyp 10).</summary>
+    public const string Remote = "remote";
+
+    /// <summary>
+    /// Am Geraet, mit zwischengespeicherten Anmeldedaten (Anmeldetyp 11) —
+    /// ohne Verbindung zu einem Domaenencontroller, etwa unterwegs.
+    /// </summary>
+    public const string Cached = "cached";
+}
+
+/// <summary>Eine Anmeldung am Geraet, aus dem Sicherheitsprotokoll (Ereignis 4624).</summary>
+public sealed class LogonEntry
+{
+    public required DateTimeOffset At { get; init; }
+
+    /// <summary>Konto mit Domaene, etwa <c>CONTOSO\lena</c> oder <c>AzureAD\LenaMuster</c>.</summary>
+    public required string User { get; init; }
+
+    public required string Sid { get; init; }
+
+    /// <summary>Ein Wert aus <see cref="LogonKind"/>.</summary>
+    public required string Kind { get; init; }
+}
+
+/// <summary>Woher ein ausstehender Neustart kommt, wie es das Backend erwartet.</summary>
+public static class PendingRebootSource
+{
+    /// <summary>Windows Update verlangt ihn — nach einer Installation, auch ueber WiUpMo.</summary>
+    public const string WindowsUpdate = "windowsUpdate";
+
+    /// <summary>
+    /// Der Wartungsstack (CBS) hat ihn vorgemerkt: Windows-Updates, aber auch
+    /// Windows-Features, optionale Komponenten, Sprachpakete und DISM.
+    /// </summary>
+    public const string ComponentServicing = "componentServicing";
+}
+
 public sealed class Snapshot
 {
     public required Guid SnapshotId { get; init; }
@@ -195,7 +238,17 @@ public sealed class Snapshot
     public required string AgentVersion { get; init; }
     public required HostInfo Host { get; init; }
     public required UpdateSourceInfo UpdateSource { get; init; }
+
+    /// <summary>Gesetzt, sobald <see cref="PendingRebootSources"/> etwas enthaelt.</summary>
     public required bool PendingReboot { get; init; }
+
+    /// <summary>
+    /// Wer den Neustart verlangt, Werte aus <see cref="PendingRebootSource"/>;
+    /// leer, wenn keiner aussteht. Ab 0.11.0 — ein Backend davor wiese den
+    /// Snapshot ab. Nicht <c>required</c>, aus demselben Grund wie
+    /// <see cref="AvailableUpdates"/>.
+    /// </summary>
+    public IReadOnlyList<string>? PendingRebootSources { get; init; }
 
     /// <summary>
     /// Die vollstaendige Liste der offenen Updates. Null, wenn Windows Update
@@ -232,6 +285,12 @@ public sealed class Snapshot
     /// mit dem Feld ab.
     /// </summary>
     public HardwareInfo? Hardware { get; init; }
+
+    /// <summary>
+    /// Anmeldungen seit den zuletzt gemeldeten, aelteste zuerst; weggelassen,
+    /// wenn keine dazukamen. Ab 0.11.0.
+    /// </summary>
+    public IReadOnlyList<LogonEntry>? Logons { get; init; }
 }
 
 public sealed class BatchCheckinRequest

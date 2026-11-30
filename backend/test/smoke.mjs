@@ -1191,6 +1191,185 @@ await step('Hardware: gemeldet, bleibt ohne neue Angaben stehen, Unbekanntes abg
   await checkin(agent, hwDevice.token, { ...later(), hardware: { ...hardware, chassis: 'toaster' } }, 400);
 });
 
+// --- Agent 0.11.0: Neustart-Quellen und Anmeldungen ------------------------------
+
+await step('Neustart-Quellen getrennt gemeldet; ohne Angabe bleibt die Quelle offen', async () => {
+  const srcHost = host(`SRC-${RUN}`);
+  const srcDevice = await enroll(agent, enrollmentToken, srcHost);
+
+  await checkin(agent, srcDevice.token, snapshot({ hostInfo: srcHost, collectedAt: minutesAgo(10), pendingReboot: true }));
+  let detail = await api.get(`/api/devices/${srcDevice.deviceId}`);
+  assert.equal(detail.checkins[0].pendingRebootSources, null, 'Agent vor 0.11.0: Quelle unbekannt');
+
+  await checkin(
+    agent,
+    srcDevice.token,
+    snapshot({ hostInfo: srcHost, collectedAt: minutesAgo(5), pendingReboot: true, pendingRebootSources: ['windowsUpdate', 'componentServicing'] }),
+  );
+  detail = await api.get(`/api/devices/${srcDevice.deviceId}`);
+  assert.deepEqual(detail.checkins[0].pendingRebootSources, ['windowsUpdate', 'componentServicing']);
+  const [row] = (await api.get(`/api/devices?search=${srcHost.hostname}`)).items;
+  assert.deepEqual([row.pendingReboot, row.pendingRebootSources], [true, ['windowsUpdate', 'componentServicing']]);
+
+  await checkin(agent, srcDevice.token, snapshot({ hostInfo: srcHost, collectedAt: minutesAgo(1), pendingRebootSources: [] }));
+  detail = await api.get(`/api/devices/${srcDevice.deviceId}`);
+  assert.deepEqual([detail.checkins[0].pendingReboot, detail.checkins[0].pendingRebootSources], [false, []]);
+
+  await checkin(agent, srcDevice.token, { ...snapshot({ hostInfo: srcHost, collectedAt: minutesAgo(0.5) }), pendingRebootSources: 'windowsUpdate' }, 400);
+});
+
+await step('Anmeldungen: je Konto mit Verlauf, doppelt Gemeldetes einmal, Unvollstaendiges abgelehnt', async () => {
+  const logonHost = host(`LOGON-${RUN}`);
+  const logonDevice = await enroll(agent, enrollmentToken, logonHost);
+  const lena = { user: 'TEST\\lena', sid: 'S-1-5-21-1000-2000-3000-1104' };
+  const admin = { user: 'TEST\\admin.kurt', sid: 'S-1-5-21-1000-2000-3000-1500' };
+  const logons = [
+    { ...lena, kind: 'console', at: minutesAgo(300) },
+    { ...admin, kind: 'remote', at: minutesAgo(120) },
+    { ...lena, kind: 'console', at: minutesAgo(60) },
+    { ...lena, kind: 'cached', at: minutesAgo(30) },
+  ];
+
+  // Ohne Anmeldungen: leere Liste, kein Fehler.
+  assert.deepEqual(await api.get(`/api/devices/${logonDevice.deviceId}/logons`), []);
+
+  await checkin(agent, logonDevice.token, snapshot({ hostInfo: logonHost, collectedAt: minutesAgo(10), logons }));
+  // Ein neu installierter Agent liest das Protokoll noch einmal von vorn.
+  await checkin(agent, logonDevice.token, snapshot({ hostInfo: logonHost, collectedAt: minutesAgo(5), logons: logons.slice(1) }));
+
+  const users = await api.get(`/api/devices/${logonDevice.deviceId}/logons`);
+  assert.deepEqual(
+    users.map((u) => [u.user, u.lastKind, u.logons, u.history.length]),
+    [[lena.user, 'cached', 3, 3], [admin.user, 'remote', 1, 1]],
+  );
+  assert.deepEqual(users[0].history.map((h) => h.kind), ['cached', 'console', 'console'], 'neueste zuerst');
+  assert.equal(new Date(users[0].lastLogonAt).getTime(), new Date(logons[3].at).getTime());
+
+  const later = () => snapshot({ hostInfo: logonHost, collectedAt: minutesAgo(1) });
+  await checkin(agent, logonDevice.token, { ...later(), logons: [{ user: lena.user, kind: 'console', at: minutesAgo(1) }] }, 400);
+  await checkin(agent, logonDevice.token, { ...later(), logons: [{ ...lena, kind: 'console', at: 'gestern' }] }, 400);
+  await api.request('GET', '/api/devices/00000000-0000-4000-8000-000000000000/logons', { expect: 404 });
+});
+
+// --- Neustart nach einer Installation ---------------------------------------------
+
+await step('Neustart nach Installation: sofort angefordert, eine Anforderung je Installation, Server uebergangen', async () => {
+  const make = async (name, extra) => {
+    const info = host(`${name}-${RUN}`, extra);
+    const enrolled = await enroll(agent, enrollmentToken, info);
+    await checkin(agent, enrolled.token, snapshot({ hostInfo: info, collectedAt: minutesAgo(3), available: [U.late] }));
+    return { ...enrolled, info };
+  };
+  const a = await make('RSTA');
+  const f = await make('RSTF');
+  const b = await make('RSTB');
+  const srv = await make('RSTS', { osName: 'Windows Server 2022 Standard' });
+
+  const created = await api.post('/api/install-jobs', {
+    deviceIds: [a.deviceId, f.deviceId, b.deviceId, srv.deviceId],
+    scope: 'selected',
+    updateIds: [lateCatalogId],
+    spreadMinutes: 0,
+    restartAfter: true,
+  });
+  assert.equal(created.created, 4);
+
+  // Abholen, starten, melden: a, f und der Server brauchen einen Neustart, b nicht.
+  const run = async (device, rebootRequired) => {
+    const { installRequest } = await checkin(agent, device.token, snapshot({ hostInfo: device.info, collectedAt: minutesAgo(2), available: [U.late] }));
+    assert.ok(installRequest, `${device.info.hostname}: Auftrag ausgeliefert`);
+    await agent.post('/api/agent/v1/install-result', { jobId: installRequest.jobId, state: 'running' }, { token: device.token });
+    await agent.post(
+      '/api/agent/v1/install-result',
+      { jobId: installRequest.jobId, state: 'done', results: [{ updateId: U.late.updateId, offered: true, resultCode: 2, hresult: 0, rebootRequired }] },
+      { token: device.token },
+    );
+  };
+  await run(a, true);
+  await run(f, true);
+  await run(b, false);
+  await run(srv, true);
+
+  const [jobA] = await installJobs(a.deviceId);
+  const [jobF] = await installJobs(f.deviceId);
+  const [jobB] = await installJobs(b.deviceId);
+  const [jobS] = await installJobs(srv.deviceId);
+  assert.deepEqual([jobA.restartAfter, jobA.restart?.state, jobA.restart?.skipped], [true, 'pending', null]);
+  assert.equal(jobF.restart?.requestId, jobA.restart.requestId, 'eine Anforderung je Installation');
+  assert.equal(jobB.restart, null, 'kein Neustart noetig, keiner angefordert');
+  assert.deepEqual([jobS.restart?.requestId, jobS.restart?.skipped], [null, 'server']);
+
+  const request = (await api.get('/api/restart-requests?limit=10')).items.find((r) => r.id === jobA.restart.requestId);
+  assert.deepEqual(
+    [request.installationId, request.reason, request.devices, request.requestedDevices, request.createdBy],
+    [created.installationId, 'Updates abschliessen', 2, 2, ADMIN.username],
+  );
+  const installation = (await api.get('/api/installations?limit=10')).items.find((i) => i.id === created.installationId);
+  assert.deepEqual([installation.restartAfter, installation.restartRequestId, installation.rebootDevices], [true, request.id, 3]);
+  const [restartJob] = await api.get(`/api/restart-jobs?deviceId=${a.deviceId}`);
+  assert.equal(restartJob.installationId, created.installationId);
+
+  // Beim naechsten Check-in zugestellt, mit den Regeln aus den Einstellungen.
+  const delivered = (await checkin(agent, a.token, snapshot({ hostInfo: a.info, collectedAt: minutesAgo(1), pendingReboot: true }))).restartRequest;
+  assert.equal(delivered?.reason, 'Updates abschliessen');
+  assert.equal(delivered.maxDeferrals, 3);
+});
+
+await step('Neustart nach Installation: nicht bestellt, schon neu gestartet, schon angefordert', async () => {
+  const make = async (name) => {
+    const info = host(`${name}-${RUN}`);
+    const enrolled = await enroll(agent, enrollmentToken, info);
+    await checkin(agent, enrolled.token, snapshot({ hostInfo: info, collectedAt: minutesAgo(3), available: [U.late] }));
+    return { ...enrolled, info };
+  };
+  const install = async (device, restartAfter) => {
+    await api.post('/api/install-jobs', { deviceIds: [device.deviceId], scope: 'selected', updateIds: [lateCatalogId], restartAfter });
+    const { installRequest } = await checkin(agent, device.token, snapshot({ hostInfo: device.info, collectedAt: minutesAgo(2), available: [U.late] }));
+    await agent.post('/api/agent/v1/install-result', { jobId: installRequest.jobId, state: 'running' }, { token: device.token });
+    await agent.post(
+      '/api/agent/v1/install-result',
+      { jobId: installRequest.jobId, state: 'done', results: [{ updateId: U.late.updateId, offered: true, resultCode: 2, hresult: 0, rebootRequired: true }] },
+      { token: device.token },
+    );
+    return (await installJobs(device.deviceId))[0];
+  };
+
+  // Ohne Haekchen: wie bisher kein Neustart.
+  const plain = await make('RSTN');
+  const plainJob = await install(plain, false);
+  assert.deepEqual([plainJob.restartAfter, plainJob.restart], [false, null]);
+  assert.deepEqual(await api.get(`/api/restart-jobs?deviceId=${plain.deviceId}`), []);
+
+  // Neu gestartet, bevor der Auftrag ankommt: erledigt, ohne Meldung beim Benutzer.
+  const early = await make('RSTE');
+  await install(early, true);
+  // Mit etwas Abstand zum Beginn der Installation, falls die Uhren leicht auseinandergehen.
+  const bootedAt = new Date(Date.now() + 30_000).toISOString();
+  const afterBoot = await checkin(
+    agent,
+    early.token,
+    snapshot({ hostInfo: { ...early.info, lastBootAt: bootedAt }, collectedAt: minutesAgo(0.5) }),
+  );
+  assert.equal(afterBoot.restartRequest, null, 'nicht mehr zugestellt');
+  const [earlyRestart] = await api.get(`/api/restart-jobs?deviceId=${early.deviceId}`);
+  assert.equal(earlyRestart.state, 'done');
+
+  // Schon von Hand angefordert: Der schliesst die Installation ebenso ab.
+  const manual = await make('RSTM');
+  const manualRequest = await api.post('/api/restart-jobs', { deviceIds: [manual.deviceId] });
+  const manualJob = await install(manual, true);
+  assert.equal(manualJob.restart?.requestId, manualRequest.requestId);
+  assert.equal((await api.get(`/api/restart-jobs?deviceId=${manual.deviceId}`)).length, 1, 'kein zweiter Neustart');
+  // Abgebrochen: ui-smoke oeffnet die juengste Anforderung und erwartet ein abgeschlossenes Geraet.
+  await api.post(`/api/restart-requests/${manualRequest.requestId}/cancel`);
+  assert.equal((await installJobs(manual.deviceId))[0].restart?.state, 'cancelled');
+
+  await api.request('POST', '/api/install-jobs', {
+    body: { deviceIds: [manual.deviceId], scope: 'selected', updateIds: [lateCatalogId], restartAfter: 'ja' },
+    expect: 400,
+  });
+});
+
 // --- Auslieferung des Frontends -------------------------------------------------
 
 await step('Frontend und API-Grenze', async () => {

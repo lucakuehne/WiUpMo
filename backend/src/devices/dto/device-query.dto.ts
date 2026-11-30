@@ -215,6 +215,10 @@ export class DeviceListItemDto {
 
   updateSource: UpdateSource | null;
   pendingReboot: boolean;
+
+  /** Wer den Neustart verlangt (`windowsUpdate`, `componentServicing`); null vor Agent 0.11.0. */
+  pendingRebootSources: string[] | null;
+
   openUpdates: number;
   openSecurityUpdates: number;
 

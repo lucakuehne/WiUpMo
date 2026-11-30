@@ -1506,8 +1506,8 @@ onMounted(load);
             <CardHeader>
               <CardTitle>Aufbewahrung</CardTitle>
               <CardDescription>
-                Ein Job räumt nachts um 03:15 auf: Ereignisse und Check-ins, die älter sind als die
-                Fristen. Die aktuellen Update-Zustände bleiben unberührt.
+                Ein Job räumt nachts um 03:15 auf: Ereignisse, Check-ins und Anmeldungen, die älter
+                sind als die Fristen. Die aktuellen Update-Zustände bleiben unberührt.
               </CardDescription>
             </CardHeader>
 
@@ -1521,8 +1521,11 @@ onMounted(load);
               </div>
 
               <div class="space-y-1.5">
-                <Label for="r-checkins">Check-ins (Tage)</Label>
+                <Label for="r-checkins">Check-ins und Anmeldungen (Tage)</Label>
                 <Input id="r-checkins" v-model.number="retention.checkinDays" type="number" min="7" class="w-40" />
+                <p class="text-muted-foreground text-xs">
+                  Gilt auch für die Anmeldungen an den Geräten — wer sich wann angemeldet hat.
+                </p>
               </div>
             </CardContent>
 

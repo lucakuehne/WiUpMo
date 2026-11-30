@@ -99,12 +99,17 @@ public sealed class AgentCycle(
             .CollectAsync(since, health.Read(), ct)
             .ConfigureAwait(false);
 
+        // "nein" oder die Quellen, etwa "windowsUpdate, componentServicing".
+        string reboot = snapshot.PendingRebootSources is { Count: > 0 } sources
+            ? string.Join(", ", sources)
+            : "nein";
+
         if (snapshot.AvailableUpdates is null)
         {
             logger.LogInformation(
                 "Ohne Update-Daten erfasst, Quelle {Quelle}, Neustart ausstehend: {Reboot}.",
                 snapshot.UpdateSource.Source,
-                snapshot.PendingReboot);
+                reboot);
         }
         else
         {
@@ -113,7 +118,7 @@ public sealed class AgentCycle(
                 snapshot.AvailableUpdates.Count,
                 snapshot.History.Count,
                 snapshot.UpdateSource.Source,
-                snapshot.PendingReboot);
+                reboot);
         }
 
         queue.Enqueue(snapshot);

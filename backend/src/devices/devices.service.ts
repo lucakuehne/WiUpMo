@@ -8,6 +8,7 @@ import { DeviceStatus, PG_ENUM, UpdateEventType, UpdateSource, UpdateState } fro
 import {
   DeviceCheckinDto,
   DeviceDetailDto,
+  DeviceLogonUserDto,
   DeviceUpdateDto,
   InstallAttemptDto,
   TimelineDto,
@@ -63,6 +64,7 @@ interface DeviceRow {
   last_boot_at: Date | null;
   update_source: UpdateSource | null;
   pending_reboot: boolean;
+  pending_reboot_sources: string[] | null;
   open_updates: string;
   open_security_updates: string;
   patch_age_days: number | null;
@@ -93,7 +95,7 @@ export class DevicesService {
     ),
     latest_checkin AS (
       SELECT DISTINCT ON (device_id)
-             device_id, update_source, pending_reboot
+             device_id, update_source, pending_reboot, pending_reboot_sources
         FROM device_checkins
        ORDER BY device_id, collected_at DESC
     ),
@@ -133,6 +135,7 @@ export class DevicesService {
               d.last_logon_user, d.last_logon_display_name, d.last_boot_at,
               c.update_source,
               coalesce(c.pending_reboot, false)     AS pending_reboot,
+              c.pending_reboot_sources,
               coalesce(o.open_updates, 0)           AS open_updates,
               coalesce(o.open_security_updates, 0)  AS open_security_updates,
               date_part('day', now() - o.oldest_open_at)::int AS patch_age_days,
@@ -341,6 +344,7 @@ export class DevicesService {
       lastBootAt: row.last_boot_at?.toISOString() ?? null,
       updateSource: row.update_source,
       pendingReboot: row.pending_reboot,
+      pendingRebootSources: row.pending_reboot_sources,
       // count() liefert bigint, der Treiber gibt es als Zeichenkette zurueck.
       openUpdates: Number(row.open_updates),
       openSecurityUpdates: Number(row.open_security_updates),
@@ -485,10 +489,59 @@ export class DevicesService {
     return byUpdate;
   }
 
+  /**
+   * Wer sich am Geraet angemeldet hat, ein Eintrag je Konto, zuletzt
+   * angemeldete zuerst. Gezaehlt wird alles Aufbewahrte, mitgeliefert die
+   * juengsten 200 Anmeldungen je Konto. Der Name ist der zuletzt gemeldete —
+   * ein umbenanntes Konto behaelt seine SID.
+   */
+  async logons(deviceId: string): Promise<DeviceLogonUserDto[]> {
+    const exists: unknown[] = await this.dataSource.query('SELECT 1 FROM devices WHERE id = $1', [deviceId]);
+    if (exists.length === 0) {
+      throw new NotFoundException('Geraet nicht gefunden.');
+    }
+
+    const rows: Array<{ user_sid: string; user_name: string; kind: string; occurred_at: Date; total: string }> =
+      await this.dataSource.query(
+        `SELECT user_sid, user_name, kind, occurred_at, total
+           FROM (
+             SELECT user_sid, user_name, kind, occurred_at,
+                    count(*) OVER (PARTITION BY user_sid) AS total,
+                    row_number() OVER (PARTITION BY user_sid ORDER BY occurred_at DESC) AS n
+               FROM device_logons
+              WHERE device_id = $1
+           ) x
+          WHERE n <= 200
+          ORDER BY occurred_at DESC`,
+        [deviceId],
+      );
+
+    const users = new Map<string, DeviceLogonUserDto>();
+    for (const row of rows) {
+      const at = row.occurred_at.toISOString();
+      let user = users.get(row.user_sid);
+      if (!user) {
+        // Die Zeilen kommen neueste zuerst: Die erste je Konto ist die letzte Anmeldung.
+        user = {
+          user: row.user_name,
+          sid: row.user_sid,
+          lastLogonAt: at,
+          lastKind: row.kind,
+          logons: Number(row.total),
+          history: [],
+        };
+        users.set(row.user_sid, user);
+      }
+      user.history.push({ at, kind: row.kind });
+    }
+
+    return [...users.values()];
+  }
+
   private async deviceCheckins(deviceId: string): Promise<DeviceCheckinDto[]> {
     const rows: Array<Record<string, unknown>> = await this.dataSource.query(
       `SELECT id, collected_at, reported_at, agent_version, update_source,
-              wsus_server_url, pending_reboot
+              wsus_server_url, pending_reboot, pending_reboot_sources
          FROM device_checkins
         WHERE device_id = $1
         ORDER BY collected_at DESC
@@ -504,6 +557,7 @@ export class DevicesService {
       updateSource: row.update_source as UpdateSource,
       wsusServerUrl: (row.wsus_server_url as string | null) ?? null,
       pendingReboot: row.pending_reboot as boolean,
+      pendingRebootSources: (row.pending_reboot_sources as string[] | null) ?? null,
     }));
   }
 

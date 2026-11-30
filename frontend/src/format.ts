@@ -3,6 +3,7 @@ import type {
   InstallJob,
   InstallJobState,
   RestartJobState,
+  RestartSkipReason,
   UpdateClassification,
   UpdateSource,
   UpdateState,
@@ -130,6 +131,49 @@ export function installScopeLabel(job: Pick<InstallJob, 'scope' | 'selectedCount
   }
   return job.classifications.map((type) => UPDATE_CLASSIFICATION_LABELS[type]).join(', ');
 }
+
+/** Warum nach einer Installation kein Neustart angefordert wurde. */
+export const RESTART_SKIP_LABELS: Record<RestartSkipReason, string> = {
+  server: 'Server werden nicht neu gestartet',
+  agentTooOld: 'Agent älter als 0.9.0',
+  notEligible: 'archiviert oder ohne Agent',
+};
+
+const PENDING_REBOOT_SOURCE_LABELS: Record<string, string> = {
+  windowsUpdate: 'Windows Update',
+  componentServicing: 'Windows-Komponenten',
+};
+
+/**
+ * Wer den Neustart verlangt, als kurzer Text — etwa „Windows Update“. Null,
+ * wenn der Agent die Quellen noch nicht meldet (vor 0.11.0) oder keiner
+ * aussteht.
+ */
+export function pendingRebootSourcesLabel(sources: string[] | null | undefined): string | null {
+  if (!sources || sources.length === 0) return null;
+  return sources.map((source) => PENDING_REBOOT_SOURCE_LABELS[source] ?? source).join(' und ');
+}
+
+export const PENDING_REBOOT_SOURCES_HINT =
+  'Windows Update: nach einer Installation, auch über WiUpMo. Windows-Komponenten (CBS): Windows-Updates, ' +
+  'aber auch Windows-Features, optionale Komponenten, Sprachpakete und DISM. Gewöhnliche ' +
+  'Software-Installationen zählen nicht.';
+
+const LOGON_KIND_LABELS: Record<string, string> = {
+  console: 'Konsole',
+  remote: 'Remotedesktop',
+  cached: 'Konsole, offline',
+};
+
+export function logonKindLabel(kind: string): string {
+  return LOGON_KIND_LABELS[kind] ?? kind;
+}
+
+export const LOGON_KIND_HINTS: Record<string, string> = {
+  console: 'Am Gerät angemeldet.',
+  remote: 'Per Remotedesktop angemeldet.',
+  cached: 'Am Gerät, mit zwischengespeicherten Anmeldedaten — ohne Verbindung zu einem Domänencontroller, etwa unterwegs.',
+};
 
 export const RESTART_JOB_STATE_LABELS: Record<RestartJobState, string> = {
   pending: 'geplant',

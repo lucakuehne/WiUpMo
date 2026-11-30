@@ -58,6 +58,10 @@ export class DeviceCheckin {
   @Column({ type: 'boolean', name: 'pending_reboot', default: false })
   pendingReboot: boolean;
 
+  /** Wer den Neustart verlangt; null bei Agents vor 0.11.0. */
+  @Column({ type: 'text', array: true, name: 'pending_reboot_sources', nullable: true })
+  pendingRebootSources: string[] | null;
+
   /**
    * Vollstaendiger Snapshot als Rohdaten. Nur zur Fehlersuche gedacht und
    * ueber die Aufbewahrungsfrist ohnehin begrenzt — nichts darf fachlich

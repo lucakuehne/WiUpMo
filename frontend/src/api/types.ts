@@ -43,6 +43,8 @@ export interface DeviceListItem {
   lastBootAt: string | null;
   updateSource: UpdateSource | null;
   pendingReboot: boolean;
+  /** Wer den Neustart verlangt; null bei Agents vor 0.11.0. */
+  pendingRebootSources: PendingRebootSource[] | null;
   openUpdates: number;
   openSecurityUpdates: number;
 
@@ -107,6 +109,30 @@ export interface DeviceCheckin {
   updateSource: UpdateSource;
   wsusServerUrl: string | null;
   pendingReboot: boolean;
+  /** Wer den Neustart verlangt; null bei Agents vor 0.11.0. */
+  pendingRebootSources: PendingRebootSource[] | null;
+}
+
+/**
+ * Woher ein ausstehender Neustart kommt: von Windows Update selbst oder vom
+ * Wartungsstack (CBS), den auch Features, Sprachpakete und DISM setzen. Ein
+ * neuerer Agent darf weitere Werte schicken.
+ */
+export type PendingRebootSource = 'windowsUpdate' | 'componentServicing' | (string & {});
+
+/** Wie sich jemand angemeldet hat; ein neuerer Agent darf weitere Werte schicken. */
+export type LogonKind = 'console' | 'remote' | 'cached' | (string & {});
+
+/** Ein Konto, das sich am Gerät angemeldet hat, mit seinem Verlauf. */
+export interface DeviceLogonUser {
+  user: string;
+  sid: string;
+  lastLogonAt: string;
+  lastKind: LogonKind;
+  /** Alle aufbewahrten Anmeldungen. */
+  logons: number;
+  /** Die jüngsten, neueste zuerst, höchstens 200. */
+  history: { at: string; kind: LogonKind }[];
 }
 
 export interface AgentLogEntry {
@@ -555,6 +581,8 @@ export interface RestartJob {
   id: string;
   requestId: string;
   reason: string | null;
+  /** Die Installation, nach der automatisch neu gestartet wird; null bei einer Anforderung von Hand. */
+  installationId: string | null;
   deviceId: string;
   hostname: string;
   state: RestartJobState;
@@ -581,6 +609,8 @@ export interface RestartJobsSkipped {
 export interface RestartRequestView {
   id: string;
   reason: string | null;
+  /** Die Installation, nach der automatisch neu gestartet wird; null bei einer Anforderung von Hand. */
+  installationId: string | null;
   rules: Omit<RestartSettings, 'expiryDays'>;
   requestedDevices: number;
   skipped: RestartJobsSkipped | null;
@@ -653,6 +683,20 @@ export interface InstallJob {
   completedAt: string | null;
   error: string | null;
   results: InstallJobUpdateResult[] | null;
+  /** Ob die Installation den Neustart danach mitbestellt hat. */
+  restartAfter: boolean;
+  /** Was daraus wurde; null, solange keiner nötig war oder keiner bestellt ist. */
+  restart: InstallJobRestart | null;
+}
+
+/** Warum nach einer Installation kein Neustart angefordert wurde. */
+export type RestartSkipReason = 'server' | 'agentTooOld' | 'notEligible';
+
+export interface InstallJobRestart {
+  /** Die Anforderung des Neustarts, der die Installation abschliesst. */
+  requestId: string | null;
+  state: RestartJobState | null;
+  skipped: RestartSkipReason | null;
 }
 
 export interface InstallPreview {
@@ -694,6 +738,10 @@ export interface Installation {
   installedUpdates: number;
   failedUpdates: number;
   rebootDevices: number;
+  /** Ob danach automatisch neu gestartet wird. */
+  restartAfter: boolean;
+  /** Die Anforderung dieser Neustarts, sobald der erste nötig war. */
+  restartRequestId: string | null;
   lastCompletedAt: string | null;
 }
 

@@ -314,6 +314,19 @@ export class SnapshotDto {
   pendingReboot: boolean;
 
   /**
+   * Wer den Neustart verlangt, ab Agent 0.11.0: `windowsUpdate` (Windows
+   * Update selbst) und `componentServicing` (Wartungsstack — Updates, aber
+   * auch Features, Sprachpakete, DISM). Leer, wenn keiner aussteht. Nicht auf
+   * diese Werte beschraenkt, aus demselben Grund wie bei den Anmeldungen.
+   */
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  @ArrayMaxSize(10)
+  @IsOptional()
+  pendingRebootSources?: string[];
+
+  /**
    * Vollstaendige Liste der offenen Updates. Bewusst vollstaendig und nicht
    * als Differenz: nur so laesst sich erkennen, dass ein Update verschwunden
    * ist, ohne installiert worden zu sein.
@@ -368,4 +381,39 @@ export class SnapshotDto {
   @Type(() => HardwareInfoDto)
   @IsOptional()
   hardware?: HardwareInfoDto;
+
+  /**
+   * Anmeldungen seit den zuletzt gemeldeten, ab Agent 0.11.0. Fehlt die
+   * Liste, kam nichts dazu.
+   */
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LogonDto)
+  @ArrayMaxSize(500)
+  @IsOptional()
+  logons?: LogonDto[];
+}
+
+/** Eine Anmeldung am Geraet, aus dem Sicherheitsprotokoll (Ereignis 4624). */
+export class LogonDto {
+  @IsISO8601()
+  at: string;
+
+  /** Konto mit Domaene, etwa `CONTOSO\lena`. */
+  @IsString()
+  @MaxLength(256)
+  user: string;
+
+  @IsString()
+  @MaxLength(184)
+  sid: string;
+
+  /**
+   * `console`, `remote` oder `cached` (Konsole mit zwischengespeicherten
+   * Anmeldedaten). Nicht auf diese Werte beschraenkt: Ein neuerer Agent mit
+   * einer weiteren Art soll nicht den ganzen Snapshot verlieren.
+   */
+  @IsString()
+  @MaxLength(32)
+  kind: string;
 }

@@ -31,7 +31,9 @@ import { UPDATE_CLASSIFICATION_LABELS } from '@/format';
  * eine Auswahl aus der Geräteliste.
  *
  * Ausgeführt wird erst vom Agent ab 0.7.0; ältere übergeht das Backend und
- * zählt sie in der Antwort. Ein Neustart folgt nie von selbst.
+ * zählt sie in der Antwort. Einen Neustart gibt es nur, wenn er mitbestellt
+ * ist — dann fordert ihn das Backend an, sobald ein Gerät meldet, dass ein
+ * installiertes Update einen braucht.
  */
 const props = defineProps<{
   open: boolean;
@@ -57,6 +59,7 @@ const preview = ref<InstallPreview['classifications'] | null>(null);
 const timing = ref<'now' | 'later'>('now');
 const notBeforeLocal = ref('');
 const spreadMinutes = ref(15);
+const restartAfter = ref(true);
 const expiryDays = ref<number | null>(null);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -114,6 +117,7 @@ watch(
     timing.value = 'now';
     notBeforeLocal.value = defaultLater();
     spreadMinutes.value = 15;
+    restartAfter.value = true;
     error.value = null;
 
     // Beides nur zur Anzeige; fehlt es, lässt sich trotzdem anlegen.
@@ -142,6 +146,7 @@ async function submit(): Promise<void> {
       classifications: scope.value === 'types' ? [...types.value] : undefined,
       notBefore: timing.value === 'later' ? new Date(notBeforeLocal.value).toISOString() : undefined,
       spreadMinutes: multiple.value ? spreadMinutes.value : undefined,
+      restartAfter: restartAfter.value,
     });
 
     const skipped = [
@@ -190,8 +195,8 @@ async function submit(): Promise<void> {
         </DialogTitle>
         <DialogDescription>
           Der Agent installiert über Windows Update aus der Quelle des Geräts — am WSUS also nur,
-          was dort freigegeben ist. Neu gestartet wird nie; das Gerät meldet danach „Neustart
-          ausstehend".
+          was dort freigegeben ist. Der Agent selbst startet nie neu; braucht ein Update einen
+          Neustart, meldet das Gerät „Neustart ausstehend".
         </DialogDescription>
       </DialogHeader>
 
@@ -265,6 +270,23 @@ async function submit(): Promise<void> {
             herunterladen. 0 heisst: alle zur selben Zeit.
           </p>
         </div>
+
+        <label class="flex items-start gap-2">
+          <Checkbox
+            class="mt-0.5"
+            :model-value="restartAfter"
+            aria-describedby="restart-after-hint"
+            @update:model-value="restartAfter = $event === true"
+          />
+          <span>
+            <span class="font-medium">Neustart danach anfordern, falls nötig</span>
+            <span id="restart-after-hint" class="text-muted-foreground block text-xs">
+              Braucht ein Gerät nach der Installation einen Neustart, fordert WiUpMo ihn sofort an —
+              mit den Regeln unter Einstellungen → Betrieb: Der Benutzer kann verschieben; ist niemand
+              angemeldet, startet das Gerät gleich neu. Server werden nicht neu gestartet.
+            </span>
+          </span>
+        </label>
 
         <p class="text-muted-foreground text-xs">
           Ausgeführt von Agents ab 0.7.0; ältere werden übergangen.

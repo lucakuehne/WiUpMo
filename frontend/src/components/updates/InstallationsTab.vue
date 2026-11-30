@@ -25,6 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import InstallRestartStatus from '@/components/InstallRestartStatus.vue';
 import InstallResultList from '@/components/InstallResultList.vue';
 import TablePager from '@/components/TablePager.vue';
 import InstallationProgress from '@/components/updates/InstallationProgress.vue';
@@ -236,7 +237,12 @@ onBeforeUnmount(() => clearInterval(timer));
                 <div class="text-muted-foreground text-xs">{{ installation.createdBy }}</div>
               </TableCell>
 
-              <TableCell>{{ installScopeLabel(installation) }}</TableCell>
+              <TableCell>
+                <div>{{ installScopeLabel(installation) }}</div>
+                <div v-if="installation.restartAfter" class="text-muted-foreground text-xs">
+                  Neustart danach, falls nötig
+                </div>
+              </TableCell>
 
               <TableCell>
                 <div>{{ formatDateTime(installation.notBefore) }}</div>
@@ -269,6 +275,14 @@ onBeforeUnmount(() => clearInterval(timer));
                   Neustart nötig auf {{ installation.rebootDevices }}
                   {{ installation.rebootDevices === 1 ? 'Gerät' : 'Geräten' }}
                 </div>
+                <RouterLink
+                  v-if="installation.restartRequestId"
+                  :to="{ name: 'restarts', query: { request: installation.restartRequestId } }"
+                  class="text-primary text-xs hover:underline"
+                  @click.stop
+                >
+                  Neustarts angefordert
+                </RouterLink>
                 <span
                   v-if="installation.installedUpdates + installation.failedUpdates + installation.rebootDevices === 0"
                   class="text-muted-foreground"
@@ -361,6 +375,7 @@ onBeforeUnmount(() => clearInterval(timer));
                             >
                               {{ job.error }}
                             </span>
+                            <InstallRestartStatus :job="job" />
                           </TableCell>
                         </TableRow>
 

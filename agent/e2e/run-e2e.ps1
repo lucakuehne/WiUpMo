@@ -115,6 +115,26 @@ function Wait-Until([string]$What, [int]$Seconds, [scriptblock]$Check) {
 
 function Get-State { Invoke-RestMethod "$Backend/control/state" }
 
+# Was der Agent als Anmeldung zaehlen muesste: dieselbe Abfrage wie im Agent,
+# dieselben Filter (Anmeldebildschirm, echte Konten), ohne das Zusammenfassen
+# der doppelten Ereignisse bei Administratoren.
+function Get-InteractiveLogonCount {
+  $since = (Get-Date).ToUniversalTime().AddDays(-90).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'")
+  $query = "*[System[EventID=4624 and TimeCreated[@SystemTime>='$since']]] and " +
+           "*[EventData[Data[@Name='LogonType']='2' or Data[@Name='LogonType']='10' or Data[@Name='LogonType']='11']]"
+  try {
+    $events = @(Get-WinEvent -LogName Security -FilterXPath $query -ErrorAction Stop)
+  } catch [System.Exception] {
+    if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return 0 }
+    throw
+  }
+  @($events | Where-Object {
+    $data = @{}
+    foreach ($node in ([xml]$_.ToXml()).Event.EventData.Data) { $data[$node.Name] = $node.'#text' }
+    "$($data.LogonProcessName)".Trim() -eq 'User32' -and "$($data.TargetUserSid)" -match '^S-1-(5-21|12-1)-'
+  }).Count
+}
+
 function Get-ExeVersion([string]$Path) {
   if (-not (Test-Path $Path)) { return $null }
   return ((Get-Item $Path).VersionInfo.ProductVersion -split '\+')[0]
@@ -315,6 +335,27 @@ try {
   Assert-That (-not [string]::IsNullOrEmpty($hardware.processor.name)) "Prozessor gemeldet: $($hardware.processor.name)"
   Assert-That ($hardware.memoryBytes -gt 0) 'Arbeitsspeicher gemeldet'
   Assert-That (@($hardware.volumes).Count -gt 0) 'Laufwerke gemeldet'
+
+  # Ab 0.11.0: Woher ein ausstehender Neustart kommt, getrennt gemeldet.
+  $last = (Get-State).lastCheckin
+  $sources = @($last.pendingRebootSources)
+  Assert-That ($null -ne $last.pendingRebootSources) "Neustart-Quellen gemeldet: [$($sources -join ', ')]"
+  Assert-That ($last.pendingReboot -eq ($sources.Count -gt 0)) 'Neustart ausstehend passt zu den Quellen'
+  Assert-That (@($sources | Where-Object { $_ -notin 'windowsUpdate', 'componentServicing' }).Count -eq 0) 'Nur bekannte Quellen'
+
+  # Ab 0.11.0: Anmeldungen aus dem Sicherheitsprotokoll. Der Runner hat
+  # nicht unbedingt welche; gibt es welche, muessen sie kommen.
+  $expectedLogons = Get-InteractiveLogonCount
+  Write-Host "   info  Interaktive Anmeldungen im Sicherheitsprotokoll: $expectedLogons"
+  if ($expectedLogons -gt 0) {
+    Wait-Until 'Anmeldungen gemeldet' 120 { @((Get-State).logons).Count -gt 0 } | Out-Null
+    $logons = @((Get-State).logons)
+    Assert-That (@($logons).Count -le $expectedLogons) "Nicht mehr als im Protokoll: $(@($logons).Count) von $expectedLogons"
+    Assert-That (@($logons | Where-Object { $_.kind -notin 'console', 'remote', 'cached' -or $_.sid -notmatch '^S-1-(5-21|12-1)-' }).Count -eq 0) 'Nur echte Konten, bekannte Arten'
+  }
+  # Die Warnung stuende erst im naechsten Check-in; im Protokoll steht sie sofort.
+  $agentLogNow = Get-ChildItem (Join-Path $Data 'logs') -Filter 'agent-*.log' | Get-Content -Raw
+  Assert-That ($agentLogNow -notmatch 'Anmeldungen nicht lesbar') 'Sicherheitsprotokoll lesbar'
   Save-Evidence '4-neu-installiert'
 
   # --- 3. Neustart auf Anforderung ---------------------------------------------

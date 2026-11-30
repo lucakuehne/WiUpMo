@@ -15,7 +15,8 @@ import {
   UpdateClassification,
   classificationSql,
 } from '../common/update-classification.js';
-import { DeviceStatus, InstallJobScope, InstallJobState } from '../database/enums.js';
+import { DeviceStatus, InstallJobScope, InstallJobState, RestartJobState } from '../database/enums.js';
+import { RestartJobsService, RestartSkipReason } from '../restart-jobs/restart-jobs.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import {
   CreateInstallJobsDto,
@@ -71,6 +72,7 @@ export class InstallJobsService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly settings: SettingsService,
+    private readonly restarts: RestartJobsService,
   ) {}
 
   // --- Anlegen ------------------------------------------------------------------
@@ -143,10 +145,20 @@ export class InstallJobsService {
 
       const [installation] = (await manager.query(
         `INSERT INTO update_installations
-           (scope, update_ids, classifications, not_before, spread_minutes, requested_devices, created_by)
-         VALUES ($1, $2::uuid[], $3::text[], $4, $5, $6, $7)
+           (scope, update_ids, classifications, not_before, spread_minutes, requested_devices, created_by,
+            restart_after)
+         VALUES ($1, $2::uuid[], $3::text[], $4, $5, $6, $7, $8)
          RETURNING id`,
-        [dto.scope, updateIds, classifications, new Date(start), spreadMinutes, deviceIds.length, createdBy],
+        [
+          dto.scope,
+          updateIds,
+          classifications,
+          new Date(start),
+          spreadMinutes,
+          deviceIds.length,
+          createdBy,
+          dto.restartAfter ?? false,
+        ],
       )) as Array<{ id: string }>;
 
       // ON CONFLICT: Ein gleichzeitiger zweiter Auftrag prallt am Index ab,
@@ -228,9 +240,12 @@ export class InstallJobsService {
       `SELECT j.id, j.installation_id, j.device_id, d.hostname, j.scope,
               cardinality(j.update_ids) AS selected_count, j.classifications, j.state, j.not_before,
               j.expires_at, j.created_by, j.created_at, j.delivered_at, j.started_at, j.completed_at,
-              j.result, j.error
+              j.result, j.error, coalesce(i.restart_after, false) AS restart_after, j.restart_skipped,
+              rj.request_id AS restart_request_id, rj.state AS restart_state
          FROM update_install_jobs j
          JOIN devices d ON d.id = j.device_id
+         LEFT JOIN update_installations i ON i.id = j.installation_id
+         LEFT JOIN restart_jobs rj ON rj.id = j.restart_job_id
         WHERE ($2::uuid IS NULL OR j.device_id = $2)
           AND ($3::uuid IS NULL OR j.installation_id = $3)
         ORDER BY j.created_at DESC, d.hostname ASC
@@ -268,6 +283,15 @@ export class InstallJobsService {
             rebootRequired: r.rebootRequired ?? false,
           }))
         : null,
+      restartAfter: row.restart_after as boolean,
+      restart:
+        row.restart_request_id || row.restart_skipped
+          ? {
+              requestId: (row.restart_request_id as string | null) ?? null,
+              state: (row.restart_state as RestartJobState | null) ?? null,
+              skipped: (row.restart_skipped as RestartSkipReason | null) ?? null,
+            }
+          : null,
     }));
   }
 
@@ -335,7 +359,8 @@ export class InstallJobsService {
               coalesce(sum(r.installed), 0)::int AS installed_updates,
               coalesce(sum(r.failed), 0)::int AS failed_updates,
               count(j.id) FILTER (WHERE r.reboot)::int AS reboot_devices,
-              max(j.completed_at) AS last_completed_at
+              max(j.completed_at) AS last_completed_at, i.restart_after,
+              (SELECT rr.id FROM restart_requests rr WHERE rr.installation_id = i.id) AS restart_request_id
          FROM update_installations i
          LEFT JOIN update_install_jobs j ON j.installation_id = i.id
          LEFT JOIN LATERAL (
@@ -380,6 +405,8 @@ export class InstallJobsService {
         installedUpdates: Number(row.installed_updates),
         failedUpdates: Number(row.failed_updates),
         rebootDevices: Number(row.reboot_devices),
+        restartAfter: row.restart_after as boolean,
+        restartRequestId: (row.restart_request_id as string | null) ?? null,
         lastCompletedAt: iso(row.last_completed_at),
       })),
       total: Number(totals[0]?.total ?? 0),
@@ -494,34 +521,64 @@ export class InstallJobsService {
     return { jobId: job.id, updateIds: updates.map((u) => u.update_id) };
   }
 
-  /** Rueckmeldung des Agents. Nur eigene Auftraege, damit kein Geraet fremde schliesst. */
+  /**
+   * Rueckmeldung des Agents. Nur eigene Auftraege, damit kein Geraet fremde
+   * schliesst.
+   *
+   * Hat die Installation den Neustart mitbestellt und braucht ein installiertes
+   * Update einen, wird er in derselben Transaktion angefordert — gelingt das
+   * nicht, gilt auch die Rueckmeldung als nicht angekommen, und der Agent
+   * schickt sie spaeter noch einmal.
+   */
   async reportResult(deviceId: string, dto: InstallResultDto): Promise<void> {
     const terminal = dto.state !== 'running';
+    const rebootRequired = terminal && (dto.results ?? []).some((result) => result.rebootRequired === true);
 
-    const rows = returnedRows(
-      await this.dataSource.query(
-        `UPDATE update_install_jobs SET
-           state        = $3::install_job_state,
-           started_at   = coalesce(started_at, now()),
-           completed_at = CASE WHEN $4 THEN now() ELSE completed_at END,
-           result       = coalesce($5::jsonb, result),
-           error        = $6
-         WHERE id = $1 AND device_id = $2 AND state IN ('delivered', 'running')
-         RETURNING id`,
-        [
-          dto.jobId,
+    await this.dataSource.transaction(async (manager) => {
+      const rows = returnedRows<{
+        id: string;
+        installation_id: string;
+        started_at: Date;
+        restart_after: boolean;
+        created_by: string;
+      }>(
+        await manager.query(
+          `UPDATE update_install_jobs j SET
+             state        = $3::install_job_state,
+             started_at   = coalesce(j.started_at, now()),
+             completed_at = CASE WHEN $4 THEN now() ELSE j.completed_at END,
+             result       = coalesce($5::jsonb, j.result),
+             error        = $6
+            FROM update_installations i
+           WHERE j.id = $1 AND j.device_id = $2 AND j.state IN ('delivered', 'running')
+             AND i.id = j.installation_id
+           RETURNING j.id, j.installation_id, j.started_at, i.restart_after, i.created_by`,
+          [
+            dto.jobId,
+            deviceId,
+            dto.state,
+            terminal,
+            dto.results ? JSON.stringify(dto.results) : null,
+            dto.error ?? null,
+          ],
+        ),
+      );
+
+      const job = rows[0];
+      if (!job) {
+        throw new NotFoundException('Auftrag nicht gefunden oder nicht mehr offen.');
+      }
+
+      if (rebootRequired && job.restart_after) {
+        await this.restarts.requestAfterInstall(manager, {
+          installJobId: job.id,
+          installationId: job.installation_id,
           deviceId,
-          dto.state,
-          terminal,
-          dto.results ? JSON.stringify(dto.results) : null,
-          dto.error ?? null,
-        ],
-      ),
-    );
-
-    if (rows.length === 0) {
-      throw new NotFoundException('Auftrag nicht gefunden oder nicht mehr offen.');
-    }
+          createdBy: job.created_by,
+          startedAt: job.started_at,
+        });
+      }
+    });
 
     if (dto.state === 'failed') {
       this.logger.warn(`Installation auf Geraet ${deviceId} gescheitert: ${dto.error ?? 'ohne Angabe'}`);

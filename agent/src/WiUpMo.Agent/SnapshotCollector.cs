@@ -14,6 +14,7 @@ public sealed class SnapshotCollector(
     HostInspector host,
     UpdateSourceInspector updateSource,
     HardwareReporter hardware,
+    LogonReporter logons,
     SnapshotQueue queue,
     ILogger<SnapshotCollector> logger)
 {
@@ -54,10 +55,11 @@ public sealed class SnapshotCollector(
 
         HostInfo hostInfo = host.Read();
         UpdateSourceInfo source = updateSource.Read();
-        bool pendingReboot = host.IsRebootPending();
+        IReadOnlyList<string> rebootSources = host.ReadPendingRebootSources();
 
         // Unabhaengig von Windows Update: Haengt das, kommt die Hardware trotzdem.
         HardwareInfo? hardwareInfo = hardware.ReadIfDue(collectedAt);
+        IReadOnlyList<LogonEntry>? newLogons = logons.ReadIfDue(collectedAt);
 
         IReadOnlyList<AvailableUpdate>? available = null;
         IReadOnlyList<HistoryEntry> history = [];
@@ -102,12 +104,14 @@ public sealed class SnapshotCollector(
             AgentVersion = AgentVersion.Current,
             Host = hostInfo,
             UpdateSource = source,
-            PendingReboot = pendingReboot,
+            PendingReboot = rebootSources.Count > 0,
+            PendingRebootSources = rebootSources,
             AvailableUpdates = available,
             History = history,
             InstalledUpdates = installed,
             Diagnostics = diagnostics,
             Hardware = hardwareInfo,
+            Logons = newLogons,
         };
     }
 

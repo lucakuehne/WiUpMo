@@ -209,8 +209,8 @@ onBeforeUnmount(() => clearInterval(timer));
     <div class="mb-3 flex flex-wrap items-center gap-2">
       <p class="text-muted-foreground min-w-0 flex-1 text-sm">
         Jede Anforderung, neueste zuerst. Angefordert wird bei den Geräten — in der Liste über die
-        Auswahl oder auf der Seite eines Geräts. Erledigt ist ein Neustart, sobald das Gerät ihn
-        meldet.
+        Auswahl oder auf der Seite eines Geräts — oder automatisch nach einer Installation, die
+        den Neustart mitbestellt hat. Erledigt ist ein Neustart, sobald das Gerät ihn meldet.
       </p>
       <span class="text-muted-foreground tabular text-sm">{{ total }} Anforderungen</span>
       <Button variant="outline" size="sm" :disabled="loading" @click="load()">
@@ -266,7 +266,22 @@ onBeforeUnmount(() => clearInterval(timer));
                 <div>{{ formatDateTime(request.createdAt) }}</div>
                 <div class="text-muted-foreground text-xs">{{ request.createdBy }}</div>
               </TableCell>
-              <TableCell>{{ request.reason ?? '—' }}</TableCell>
+              <TableCell>
+                <div>{{ request.reason ?? '—' }}</div>
+                <!-- Von keinem Menschen angefordert: Die Installation hat ihn mitbestellt. -->
+                <RouterLink
+                  v-if="request.installationId"
+                  :to="{
+                    name: 'updates',
+                    params: { section: 'installations' },
+                    query: { installation: request.installationId },
+                  }"
+                  class="text-primary text-xs hover:underline"
+                  @click.stop
+                >
+                  Automatisch nach der Installation
+                </RouterLink>
+              </TableCell>
               <TableCell class="text-muted-foreground text-sm">{{ rulesLabel(request) }}</TableCell>
               <TableCell class="tabular text-right">
                 <div class="font-semibold">{{ request.devices }}</div>

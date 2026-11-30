@@ -70,6 +70,32 @@ export class DeviceCheckinDto {
   updateSource: UpdateSource;
   wsusServerUrl: string | null;
   pendingReboot: boolean;
+
+  /** Wer den Neustart verlangt (`windowsUpdate`, `componentServicing`); null vor Agent 0.11.0. */
+  pendingRebootSources: string[] | null;
+}
+
+/** Eine Anmeldung aus dem Verlauf eines Kontos. */
+export class DeviceLogonDto {
+  at: string;
+
+  /** `console`, `remote` oder `cached` (Konsole, zwischengespeicherte Anmeldedaten). */
+  kind: string;
+}
+
+/** Ein Konto, das sich am Geraet angemeldet hat. */
+export class DeviceLogonUserDto {
+  /** Konto mit Domaene, wie zuletzt gemeldet. */
+  user: string;
+  sid: string;
+  lastLogonAt: string;
+  lastKind: string;
+
+  /** Alle aufbewahrten Anmeldungen dieses Kontos. */
+  logons: number;
+
+  /** Die juengsten Anmeldungen, neueste zuerst, hoechstens 200. */
+  history: DeviceLogonDto[];
 }
 
 export class DeviceDetailDto {

@@ -16,7 +16,13 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { SessionGuard } from '../auth/session.guard.js';
 import { DevicesService } from './devices.service.js';
-import { ArchiveDeviceDto, DeviceDetailDto, TimelineDto, TimelineQueryDto } from './dto/device-detail.dto.js';
+import {
+  ArchiveDeviceDto,
+  DeviceDetailDto,
+  DeviceLogonUserDto,
+  TimelineDto,
+  TimelineQueryDto,
+} from './dto/device-detail.dto.js';
 import {
   DeviceBulkDeleteResultDto,
   DeviceListDto,
@@ -108,6 +114,12 @@ export class DevicesController {
     @Query() query: TimelineQueryDto,
   ): Promise<TimelineDto> {
     return this.devices.timeline(id, query);
+  }
+
+  @Get(':id/logons')
+  @ApiOperation({ summary: 'Wer sich am Geraet angemeldet hat, je Konto mit Verlauf (Agent ab 0.11.0).' })
+  logons(@Param('id', ParseUUIDPipe) id: string): Promise<DeviceLogonUserDto[]> {
+    return this.devices.logons(id);
   }
 }
 

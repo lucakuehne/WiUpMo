@@ -23,6 +23,12 @@ internal static class Limits
     public const int OsBuild = 64;
     public const int LogonUser = 256;
 
+    /// <summary>Eine SID hat hoechstens 15 Teile; 184 Zeichen reichen fuer jede.</summary>
+    public const int Sid = 184;
+
+    /// <summary>Hoechstens so viele Anmeldungen je Snapshot; der Rest folgt mit den naechsten.</summary>
+    public const int Logons = 500;
+
     /// <summary>Fehlermeldung einer Installationsrueckmeldung.</summary>
     public const int InstallError = 2048;
 

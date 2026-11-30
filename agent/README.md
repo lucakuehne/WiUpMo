@@ -113,9 +113,11 @@ Ereignissen, und ohne Mindestabstand liefe der Agent mehrfach hintereinander los
    zwei Minuten; der nächste Versuch startet frisch
 4. Update-Quelle, Richtlinien, Neustart-Status und zuletzt angemeldeten Benutzer
    erfassen (`LogonUI\LastLoggedOnUser` in der Registry, ab 0.7.1), dazu den
-   letzten Neustart (Laufzeit seit dem Systemstart, ab 0.8.0)
+   letzten Neustart (Laufzeit seit dem Systemstart, ab 0.8.0). Ab 0.11.0 mit
+   der Quelle des ausstehenden Neustarts (siehe unten)
 5. Ab 0.10.0 höchstens einmal pro Stunde die Hardware lesen (siehe unten); sie
-   geht mit, wenn sich etwas geändert hat, und sonst einmal am Tag
+   geht mit, wenn sich etwas geändert hat, und sonst einmal am Tag. Ab 0.11.0
+   alle 15 Minuten die neuen Anmeldungen aus dem Sicherheitsprotokoll
 6. Snapshot mit `snapshotId` und `collectedAt` (UTC) in die SQLite-Warteschlange
 7. Gesamte Warteschlange per `/checkin/batch` senden
 8. Quittierte Snapshots löschen — auch abgelehnte, die werden durch Wiederholen
@@ -158,6 +160,45 @@ lässt den freien Platz, den Verbindungszustand und die Geschwindigkeit der
 Netzwerkadapter aus — die wechseln ständig. Der tägliche Versand bringt den
 freien Platz trotzdem nach. Externe Monitore stehen nur drin, wenn sie beim
 Erfassen angeschlossen waren.
+
+### Neustart ausstehend
+
+„Neustart ausstehend“ ist gesetzt, sobald eine dieser Quellen einen verlangt.
+Ab 0.11.0 gehen die Quellen einzeln mit (`pendingRebootSources`):
+
+| Quelle | Gelesen aus | Wer sie setzt |
+|---|---|---|
+| `windowsUpdate` | `WindowsUpdate\Auto Update\RebootRequired`, sonst WUApi `SystemInfo.RebootRequired` | nur Windows Update, auch Installationen über WiUpMo |
+| `componentServicing` | `Component Based Servicing\RebootPending` | Windows-Updates, aber auch Windows-Features, optionale Komponenten, Sprachpakete, DISM |
+
+`PendingFileRenameOperations` zählt bewusst nicht: Den setzt fast jede
+Software-Installation, „Neustart ausstehend“ wäre damit fast immer wahr.
+
+### Anmeldungen
+
+Ab 0.11.0 liest der Agent die Anmeldungen aus dem Sicherheitsprotokoll
+(Ereignis 4624). Er liest beim Start und dann alle 15 Minuten, jeweils ab der
+zuletzt gelesenen Anmeldung. Diese Stelle steht in der Warteschlange
+(`logons_read_until`). Beim ersten Mal reicht der Blick 90 Tage zurück, soweit
+das Protokoll so weit reicht. Pro Snapshot gehen höchstens 500 Anmeldungen mit,
+der Rest folgt mit den nächsten Durchläufen.
+
+Gezählt wird nur, was über den Anmeldebildschirm kam:
+- **Anmeldetypen:** 2 (Konsole), 10 (Remotedesktop) und 11 (Konsole mit
+  zwischengespeicherten Anmeldedaten, etwa unterwegs ohne Domänencontroller).
+- **Anmeldeprozess:** `User32`.
+- **Konten:** lokale und Domänenkonten (`S-1-5-21-…`) sowie Entra ID
+  (`S-1-12-1-…`).
+
+Was nicht zählt:
+- Entsperren (Typ 7).
+- Dienste, Netzwerkzugriffe und „Ausführen als“.
+- Window Manager (`DWM-n`) und Font Driver Host (`UMFD-n`).
+- Das zweite Ereignis eines Administrators mit Benutzerkontensteuerung: Es
+  entsteht in derselben Sekunde und wird zusammengefasst.
+
+Das Lesen läuft mit Zeitlimit (`HangGuard`). Ist das Protokoll nicht lesbar,
+warnt der Agent einmal und versucht es beim nächsten Mal wieder.
 
 ## Konfiguration
 
@@ -281,9 +322,11 @@ Hilft beides nicht, die Windows-Update-Komponenten zurücksetzen.
 | `Installation/InstallJobRunner.cs` | Installationsaufträge annehmen, im Hintergrund ausführen, melden |
 | `Installation/InstallMarker.cs` | Stand eines Auftrags in `install.json` |
 | `Windows/UpdateSourceInspector.cs` | WSUS / Microsoft Update / Intune / Dual Scan |
-| `Windows/HostInspector.cs` | Stammdaten und Neustart-Status |
+| `Windows/HostInspector.cs` | Stammdaten und Neustart-Status mit Quellen |
 | `Windows/HardwareInspector.cs` | Hardware über WMI und Registry |
 | `HardwareReporter.cs` | Wann die Hardware mitgeht: bei Änderung und einmal am Tag |
+| `Windows/LogonReader.cs` | Anmeldungen aus dem Sicherheitsprotokoll (Ereignis 4624) |
+| `LogonReporter.cs` | Wann Anmeldungen gelesen werden und ab wo |
 | `Backend/BackendClient.cs` | HTTP gegen `/api/agent/v1/...` |
 | `Contracts/` | Gegenstücke zu den Backend-DTOs, gemeinsame JSON-Einstellungen |
 
@@ -438,6 +481,8 @@ ein Test-Backend (`e2e/fake-backend.mjs`) durch:
 | Neustart auf Anforderung | simuliert: ohne angemeldeten Benutzer sofort, `restarting` gemeldet, Auftrag abgelegt |
 | Windows Update nicht lesbar | mit `SimulateWindowsUpdateFailure`: Check-in kommt ohne `availableUpdates` an, Warnung im Protokoll, kein Snapshot verworfen |
 | Hardware | nach der Neuinstallation mit dem ersten Check-in: Prozessor, Arbeitsspeicher, Laufwerke |
+| Neustart-Quellen | gemeldet, nur bekannte Werte, „Neustart ausstehend“ passt dazu |
+| Anmeldungen | Sicherheitsprotokoll lesbar; gibt es interaktive Anmeldungen, kommen sie, nur echte Konten |
 | Suchprozess | `--wu-search --offline` echt auf dem Runner: Antwort als JSON, mit Liste oder mit Fehlermeldung |
 
 Die Protokolle von Agent und Updater, `sc qc`, die Task-Definition und der
@@ -458,8 +503,11 @@ fällig.
 
 Installiert wird über Windows Update aus der Quelle des Geräts. Der Agent sucht
 unmittelbar davor noch einmal und nimmt nur, was Windows dann anbietet; am WSUS
-also nur Freigegebenes. **Neu gestartet wird nie.** Verlangt ein Update einen
-Neustart, steht das im Ergebnis und im nächsten Snapshot.
+also nur Freigegebenes. **Der Agent startet dabei nie selbst neu.** Verlangt
+ein Update einen Neustart, steht das im Ergebnis und im nächsten Snapshot. Hat
+die Installation „Neustart danach anfordern“ gesetzt, legt das Backend mit dem
+Ergebnis sofort einen Neustart-Auftrag an (siehe unten). Der kommt wie jeder
+andere mit dem nächsten Check-in, mit Verschieben und Frist.
 
 | Schritt | Was passiert |
 |---|---|
@@ -499,6 +547,18 @@ stehen unter Einstellungen → Betrieb und gelten so, wie sie beim Anlegen waren
 
 Die Frist beginnt mit der ersten Meldung. Wahlen, die über sie hinausgingen,
 fallen weg; bleibt keine, wird bis zur Frist verschoben.
+
+Ausserdem fordert das Backend den Neustart selbst an, wenn eine Installation
+„Neustart danach anfordern“ gesetzt hat und ein installiertes Update einen
+verlangt:
+- **Anforderung:** Grund „Updates abschliessen“. Die Neustarts einer
+  Installation teilen sich eine Anforderung.
+- **Ausnahmen:** Server und Agents vor 0.9.0 bekommen keinen Auftrag; der
+  Grund steht am Installationsauftrag. Steht schon ein Neustart offen, verweist
+  der Installationsauftrag auf diesen.
+- **Erledigt** ist der Auftrag mit jedem Systemstart nach dem Beginn der
+  Installation, auch wenn das Gerät neu startet, bevor es den Auftrag abholt.
+  Für den Agent selbst ändert sich nichts.
 
 Der Dienst läuft als LocalSystem in Sitzung 0 und kann selbst nichts zeigen. Er
 startet deshalb dieselbe EXE mit `--restart-prompt` im Konto des Benutzers, in

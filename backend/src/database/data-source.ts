@@ -11,10 +11,13 @@ import { UniqueUpdateEvents1794009600000 } from '../../migrations/1794009600000-
 import { RemoveStoreApps1794096000000 } from '../../migrations/1794096000000-RemoveStoreApps.js';
 import { AgentRollouts1794182400000 } from '../../migrations/1794182400000-AgentRollouts.js';
 import { RestartJobs1794268800000 } from '../../migrations/1794268800000-RestartJobs.js';
+import { DeviceLogons1794528000000 } from '../../migrations/1794528000000-DeviceLogons.js';
 import { Hardware1794355200000 } from '../../migrations/1794355200000-Hardware.js';
 import { LastBootAt1793750400000 } from '../../migrations/1793750400000-LastBootAt.js';
 import { LastLogonUser1793664000000 } from '../../migrations/1793664000000-LastLogonUser.js';
+import { PendingRebootSources1794441600000 } from '../../migrations/1794441600000-PendingRebootSources.js';
 import { PostRebootPending1789600000000 } from '../../migrations/1789600000000-PostRebootPending.js';
+import { RestartAfterInstall1794614400000 } from '../../migrations/1794614400000-RestartAfterInstall.js';
 import { ALL_ENTITIES } from './entities/index.js';
 
 /**
@@ -73,6 +76,9 @@ export const dataSourceOptions: DataSourceOptions = {
     AgentRollouts1794182400000,
     RestartJobs1794268800000,
     Hardware1794355200000,
+    PendingRebootSources1794441600000,
+    DeviceLogons1794528000000,
+    RestartAfterInstall1794614400000,
   ],
   migrationsTableName: 'schema_migrations',
 

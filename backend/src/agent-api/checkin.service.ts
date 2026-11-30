@@ -92,6 +92,7 @@ export class CheckinService {
         await this.writeStates(manager, device.id, targets, collectedAt);
         await this.writeEvents(manager, device.id, events);
         await this.touchDevice(manager, device.id, snapshot, collectedAt);
+        await this.writeLogons(manager, device.id, snapshot);
 
         return { snapshotId: snapshot.snapshotId, outcome: SnapshotOutcome.Accepted };
       });
@@ -122,8 +123,8 @@ export class CheckinService {
     const rows: Array<{ id: string }> = await manager.query(
       `INSERT INTO device_checkins
          (device_id, snapshot_id, collected_at, agent_version, update_source,
-          wsus_server_url, pending_reboot, raw_snapshot)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          wsus_server_url, pending_reboot, pending_reboot_sources, raw_snapshot)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $9::text[], $8)
        ON CONFLICT (snapshot_id) DO NOTHING
        RETURNING id`,
       [
@@ -141,10 +142,35 @@ export class CheckinService {
               mdmEnrolled: snapshot.updateSource.mdmEnrolled ?? null,
             }
           : null,
+        snapshot.pendingRebootSources ?? null,
       ],
     );
 
     return rows.length > 0 ? rows[0].id : null;
+  }
+
+  /**
+   * Neue Anmeldungen. Was schon da ist — gleiches Konto, gleicher Zeitpunkt —
+   * bleibt, wie es ist: Ein neu installierter Agent liest das Protokoll noch
+   * einmal von vorn.
+   */
+  private async writeLogons(manager: EntityManager, deviceId: string, snapshot: SnapshotDto): Promise<void> {
+    const logons = snapshot.logons ?? [];
+    if (logons.length === 0) return;
+
+    await manager.query(
+      `INSERT INTO device_logons (device_id, user_name, user_sid, kind, occurred_at)
+       SELECT $1, t.user_name, t.user_sid, t.kind, t.occurred_at
+         FROM unnest($2::text[], $3::text[], $4::text[], $5::timestamptz[]) AS t(user_name, user_sid, kind, occurred_at)
+       ON CONFLICT (device_id, user_sid, occurred_at) DO NOTHING`,
+      [
+        deviceId,
+        logons.map((logon) => logon.user),
+        logons.map((logon) => logon.sid),
+        logons.map((logon) => logon.kind),
+        logons.map((logon) => logon.at),
+      ],
+    );
   }
 
   /**

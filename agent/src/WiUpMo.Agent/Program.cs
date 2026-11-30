@@ -221,6 +221,8 @@ internal static class Program
         builder.Services.AddSingleton<UpdateSourceInspector>();
         builder.Services.AddSingleton<HardwareInspector>();
         builder.Services.AddSingleton<HardwareReporter>();
+        builder.Services.AddSingleton<LogonReader>();
+        builder.Services.AddSingleton<LogonReporter>();
         builder.Services.AddSingleton<UpdateScanner>();
         builder.Services.AddSingleton<UpdateSearchSchedule>();
         builder.Services.AddSingleton<SnapshotCollector>();

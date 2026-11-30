@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -17,7 +18,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { UpdateClassification } from '../../common/update-classification.js';
-import { InstallJobScope, InstallJobState } from '../../database/enums.js';
+import { InstallJobScope, InstallJobState, RestartJobState } from '../../database/enums.js';
+import type { RestartSkipReason } from '../../restart-jobs/restart-jobs.service.js';
 
 /** Obergrenze fuer die Streuung der Startzeiten. Vier Stunden, mehr ist ein anderer Tag. */
 export const MAX_SPREAD_MINUTES = 240;
@@ -66,6 +68,14 @@ export class CreateInstallJobsDto {
   @Max(MAX_SPREAD_MINUTES)
   @IsOptional()
   spreadMinutes?: number;
+
+  /**
+   * Braucht ein Geraet nach der Installation einen Neustart, wird er sofort
+   * angefordert — mit den Regeln aus den Einstellungen. Ohne Angabe nicht.
+   */
+  @IsBoolean()
+  @IsOptional()
+  restartAfter?: boolean;
 }
 
 export class InstallPreviewRequestDto {
@@ -136,6 +146,19 @@ export class InstallJobUpdateResultDto {
   rebootRequired: boolean;
 }
 
+/** Der Neustart nach einer Installation, die ihn mitbestellt hat. */
+export class InstallJobRestartDto {
+  /** Die Anforderung des Neustarts, der die Installation abschliesst; null, wenn keiner angefordert wurde. */
+  requestId: string | null;
+
+  @ApiProperty({ enum: RestartJobState, nullable: true })
+  state: RestartJobState | null;
+
+  /** Warum keiner angefordert wurde. */
+  @ApiProperty({ enum: ['server', 'agentTooOld', 'notEligible'], nullable: true })
+  skipped: RestartSkipReason | null;
+}
+
 export class InstallJobViewDto {
   id: string;
 
@@ -166,6 +189,13 @@ export class InstallJobViewDto {
 
   /** Erst nach der Rueckmeldung des Agents gesetzt. */
   results: InstallJobUpdateResultDto[] | null;
+
+  /** Ob die Installation den Neustart danach mitbestellt hat. */
+  restartAfter: boolean;
+
+  /** Was daraus wurde; null, solange keiner noetig war oder keiner bestellt ist. */
+  @ApiProperty({ type: () => InstallJobRestartDto, nullable: true })
+  restart: InstallJobRestartDto | null;
 }
 
 // --- Installationen ---------------------------------------------------------------
@@ -221,6 +251,10 @@ export class InstallationViewDto {
   failedUpdates: number;
   /** Geraete, die nach der Installation einen Neustart brauchen. */
   rebootDevices: number;
+  /** Ob danach automatisch neu gestartet wird. */
+  restartAfter: boolean;
+  /** Die Anforderung dieser Neustarts, sobald der erste noetig war. */
+  restartRequestId: string | null;
   /** Der juengste Abschluss eines Auftrags, null solange keiner fertig ist. */
   lastCompletedAt: string | null;
 }

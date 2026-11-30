@@ -83,10 +83,23 @@ export class RetentionService {
         checkinDays,
       );
 
-      if (eventsDeleted > 0 || checkinsDeleted > 0) {
+      // Anmeldungen so lange wie die Check-ins: Sie kommen mit ihnen, und es
+      // ist ein Wert weniger zu pflegen.
+      const logonsDeleted = await this.deleteInBatches(
+        `DELETE FROM device_logons
+          WHERE id IN (
+            SELECT id FROM device_logons
+             WHERE occurred_at < now() - make_interval(days => $1)
+             LIMIT ${BATCH_SIZE}
+          )
+          RETURNING id`,
+        checkinDays,
+      );
+
+      if (eventsDeleted > 0 || checkinsDeleted > 0 || logonsDeleted > 0) {
         this.logger.log(
           `Aufgeraeumt: ${eventsDeleted} Ereignisse (aelter als ${eventDays} Tage), ` +
-            `${checkinsDeleted} Check-ins (aelter als ${checkinDays} Tage). ` +
+            `${checkinsDeleted} Check-ins und ${logonsDeleted} Anmeldungen (aelter als ${checkinDays} Tage). ` +
             'Die aktuellen Update-Zustaende bleiben unberuehrt.',
         );
       }

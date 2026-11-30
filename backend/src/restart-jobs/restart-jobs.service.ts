@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { isVersionAtLeast } from '../common/agent-version.js';
 import { returnedRows } from '../common/query-result.js';
 import { DeviceStatus, RestartJobState } from '../database/enums.js';
@@ -29,13 +29,20 @@ const CANCELLABLE = `('pending', 'delivered', 'notified', 'deferred')`;
 /**
  * Erledigt, sobald das Geraet einen Neustart danach meldet. Verglichen wird mit
  * dem Zeitpunkt, zu dem der Agent ihn einleitete — beides von der Uhr des
- * Geraets. Startet der Benutzer vorher selbst neu, zaehlt die Anlage des
+ * Geraets. Startet der Benutzer vorher selbst neu, zaehlt bei einem Neustart
+ * nach einer Installation deren Beginn (`needed_since`), sonst die Anlage des
  * Auftrags, mit fuenf Minuten Spielraum fuer eine falsch gehende Uhr.
  */
-const RESTARTED = `d.last_boot_at > coalesce(j.restarting_at, j.created_at + interval '5 minutes')`;
+const RESTARTED = `d.last_boot_at > coalesce(j.restarting_at, j.needed_since, j.created_at + interval '5 minutes')`;
+
+/** Grund in der Meldung beim Benutzer, wenn der Neustart nach einer Installation kommt. */
+export const AFTER_INSTALL_REASON = 'Updates abschliessen';
+
+/** Warum nach einer Installation kein Neustart angefordert wurde. */
+export type RestartSkipReason = 'server' | 'agentTooOld' | 'notEligible';
 
 const JOB_COLUMNS = `
-  j.id, j.request_id, r.reason, j.device_id, d.hostname, j.state, j.created_at, j.delivered_at,
+  j.id, j.request_id, r.reason, r.installation_id, j.device_id, d.hostname, j.state, j.created_at, j.delivered_at,
   j.notified_at, j.deadline_at, j.deferrals, j.deferred_until, j.last_user, j.completed_at,
   j.error, j.events
 `;
@@ -133,6 +140,104 @@ export class RestartJobsService {
     return { requestId, created, skipped, minimumAgentVersion: MIN_RESTART_AGENT_VERSION };
   }
 
+  /**
+   * Neustart nach einer Installation, die ihn mitbestellt hat — sobald der
+   * Agent meldet, dass ein installiertes Update einen braucht. Laeuft in der
+   * Transaktion dieser Rueckmeldung: Scheitert etwas, meldet der Agent das
+   * Ergebnis spaeter noch einmal.
+   *
+   * Es gilt, was beim Anfordern von Hand gilt: nur aktive Geraete mit Agent ab
+   * 0.9.0, keine Server — der Grund steht dann am Installationsauftrag. Steht
+   * schon ein Neustart offen, schliesst der auch diese Installation ab; der
+   * Auftrag verweist dann auf ihn.
+   *
+   * Die Neustarts einer Installation teilen sich eine Anforderung, mit den
+   * Regeln zum Zeitpunkt des ersten. Als erledigt zaehlt jeder Systemstart
+   * nach dem Beginn der Installation — auch einer, der kommt, bevor das Geraet
+   * den Auftrag abholt.
+   */
+  async requestAfterInstall(
+    manager: EntityManager,
+    install: { installJobId: string; installationId: string; deviceId: string; createdBy: string; startedAt: Date },
+  ): Promise<void> {
+    await this.cleanup(install.deviceId, manager);
+
+    const [device] = (await manager.query(
+      `SELECT d.hostname, d.status, d.enrolled_at IS NOT NULL AS enrolled, d.agent_version,
+              coalesce(d.os_name, '') ILIKE '%server%' AS server,
+              (SELECT j.id FROM restart_jobs j WHERE j.device_id = d.id AND j.state IN ${OPEN} LIMIT 1) AS open_job
+         FROM devices d
+        WHERE d.id = $1`,
+      [install.deviceId],
+    )) as Array<{
+      hostname: string;
+      status: DeviceStatus;
+      enrolled: boolean;
+      agent_version: string | null;
+      server: boolean;
+      open_job: string | null;
+    }>;
+
+    let skipped: RestartSkipReason | null = null;
+    if (!device || device.status !== DeviceStatus.Active || !device.enrolled) skipped = 'notEligible';
+    else if (device.server) skipped = 'server';
+    else if (!isVersionAtLeast(device.agent_version, MIN_RESTART_AGENT_VERSION)) skipped = 'agentTooOld';
+
+    if (skipped) {
+      await manager.query('UPDATE update_install_jobs SET restart_skipped = $2 WHERE id = $1', [
+        install.installJobId,
+        skipped,
+      ]);
+      this.logger.log(`Kein Neustart nach der Installation auf ${device?.hostname ?? install.deviceId}: ${skipped}.`);
+      return;
+    }
+
+    let jobId = device.open_job;
+    if (!jobId) {
+      const { expiryDays, ...rules } = await this.settings.getRestart();
+
+      // Die erste Rueckmeldung legt die Anforderung an; gleichzeitige warten am
+      // Index und finden sie danach.
+      await manager.query(
+        `INSERT INTO restart_requests (reason, settings, requested_devices, created_by, installation_id)
+         VALUES ($1, $2::jsonb, 0, $3, $4)
+         ON CONFLICT (installation_id) WHERE installation_id IS NOT NULL DO NOTHING`,
+        [AFTER_INSTALL_REASON, JSON.stringify(rules), install.createdBy, install.installationId],
+      );
+      const [request] = (await manager.query('SELECT id FROM restart_requests WHERE installation_id = $1', [
+        install.installationId,
+      ])) as Array<{ id: string }>;
+
+      const created = (await manager.query(
+        `INSERT INTO restart_jobs (request_id, device_id, expires_at, needed_since)
+         VALUES ($1, $2, now() + make_interval(days => $3::int), $4)
+         ON CONFLICT DO NOTHING
+         RETURNING id`,
+        [request.id, install.deviceId, expiryDays, install.startedAt],
+      )) as Array<{ id: string }>;
+
+      if (created.length > 0) {
+        jobId = created[0].id;
+        await manager.query('UPDATE restart_requests SET requested_devices = requested_devices + 1 WHERE id = $1', [
+          request.id,
+        ]);
+        this.logger.log(`Neustart nach der Installation auf ${device.hostname} angefordert.`);
+      } else {
+        // Eben von Hand angefordert: Der schliesst die Installation ebenso ab.
+        const [open] = (await manager.query(
+          `SELECT id FROM restart_jobs WHERE device_id = $1 AND state IN ${OPEN} LIMIT 1`,
+          [install.deviceId],
+        )) as Array<{ id: string }>;
+        jobId = open?.id ?? null;
+      }
+    }
+
+    await manager.query('UPDATE update_install_jobs SET restart_job_id = $2 WHERE id = $1', [
+      install.installJobId,
+      jobId,
+    ]);
+  }
+
   // --- Anzeigen -----------------------------------------------------------------
 
   async listRequests(page: number, limit: number): Promise<RestartRequestListDto> {
@@ -145,6 +250,7 @@ export class RestartJobsService {
 
     const rows: Array<Record<string, unknown>> = await this.dataSource.query(
       `SELECT r.id, r.reason, r.settings, r.requested_devices, r.skipped, r.created_by, r.created_at,
+              r.installation_id,
               count(j.id)::int AS devices,
               ${stateCounts},
               coalesce(sum(j.deferrals), 0)::int AS deferrals,
@@ -165,6 +271,7 @@ export class RestartJobsService {
       items: rows.map((row) => ({
         id: row.id as string,
         reason: (row.reason as string | null) ?? null,
+        installationId: (row.installation_id as string | null) ?? null,
         rules: rulesOf(row.settings as StoredRules),
         requestedDevices: Number(row.requested_devices),
         skipped: (row.skipped as CreateRestartJobsResultDto['skipped'] | null) ?? null,
@@ -213,6 +320,7 @@ export class RestartJobsService {
       id: row.id as string,
       requestId: row.request_id as string,
       reason: (row.reason as string | null) ?? null,
+      installationId: (row.installation_id as string | null) ?? null,
       deviceId: row.device_id as string,
       hostname: row.hostname as string,
       state: row.state as RestartJobState,
@@ -379,8 +487,8 @@ export class RestartJobsService {
    * abgeholt wurden. Laeuft beim Ausliefern und beim Anzeigen — ein eigener
    * Zeitgeber braucht es dafuer nicht.
    */
-  private async cleanup(deviceId?: string): Promise<void> {
-    await this.dataSource.query(
+  private async cleanup(deviceId?: string, manager: EntityManager = this.dataSource.manager): Promise<void> {
+    await manager.query(
       `UPDATE restart_jobs j SET state = 'done', completed_at = now(), deferred_until = NULL,
               events = j.events || jsonb_build_array(jsonb_build_object('at', d.last_boot_at, 'state', 'done'))
          FROM devices d
@@ -391,7 +499,7 @@ export class RestartJobsService {
       [deviceId ?? null],
     );
 
-    await this.dataSource.query(
+    await manager.query(
       `UPDATE restart_jobs SET state = 'expired', completed_at = now(),
               events = events || jsonb_build_array(jsonb_build_object('at', now(), 'state', 'expired'))
         WHERE state IN ('pending', 'delivered') AND expires_at <= now()

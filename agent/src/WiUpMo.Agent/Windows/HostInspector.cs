@@ -150,23 +150,45 @@ public sealed class HostInspector(ILogger<HostInspector> logger)
     }
 
     /// <summary>
-    /// Drei Quellen, verodert. Die WUApi kennt nur Neustarts, die aus einem
-    /// Update-Vorgang stammen; die beiden Registry-Schluessel fangen die Faelle
-    /// ab, in denen das Servicing-Stack den Neustart vorgemerkt hat.
+    /// Wer einen Neustart verlangt, getrennt nach Herkunft; leer, wenn keiner
+    /// aussteht. "Neustart ausstehend" ist, sobald eine Quelle da ist.
+    ///
+    /// <list type="bullet">
+    /// <item><see cref="PendingRebootSource.WindowsUpdate"/>: der Schluessel des
+    /// automatischen Updates oder die WUApi. Beides setzt nur Windows Update —
+    /// auch fuer Installationen ueber WiUpMo.</item>
+    /// <item><see cref="PendingRebootSource.ComponentServicing"/>: der
+    /// Wartungsstack (CBS). Den setzen Windows-Updates, aber auch Windows-Features,
+    /// optionale Komponenten, Sprachpakete und DISM.</item>
+    /// </list>
+    ///
+    /// Die WUApi wird nur gefragt, wenn der Schluessel fehlt: Sie kann haengen,
+    /// der Schluessel nicht.
     ///
     /// <c>PendingFileRenameOperations</c> bleibt bewusst aussen vor: den setzt
     /// nahezu jede Softwareinstallation, das Ergebnis waere fast immer "true"
     /// und die Auswertung damit wertlos.
     /// </summary>
-    public bool IsRebootPending()
+    public IReadOnlyList<string> ReadPendingRebootSources()
     {
         using RegistryKey hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
 
-        if (KeyExists(hklm, ComponentBasedServicing) || KeyExists(hklm, AutoUpdateReboot))
+        var sources = new List<string>(2);
+        if (KeyExists(hklm, AutoUpdateReboot) || IsRebootRequiredByWindowsUpdate())
         {
-            return true;
+            sources.Add(PendingRebootSource.WindowsUpdate);
         }
 
+        if (KeyExists(hklm, ComponentBasedServicing))
+        {
+            sources.Add(PendingRebootSource.ComponentServicing);
+        }
+
+        return sources;
+    }
+
+    private bool IsRebootRequiredByWindowsUpdate()
+    {
         try
         {
             return HangGuard.WindowsUpdate.Run(

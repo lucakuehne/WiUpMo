@@ -221,6 +221,11 @@ await step('Installationsauftrag im Geraetedetail', async () => {
     await page.getByRole('radio', { name: 'Nach Update-Typ' }).check();
     await page.getByText('Alle Typen').waitFor({ timeout: 5_000 });
     await page.getByText(/\d+ offen/).first().waitFor({ timeout: 5_000 });
+    // Der Neustart danach ist vorgewaehlt.
+    const restartAfter = page.getByRole('checkbox', { name: /Neustart danach anfordern/ });
+    if ((await restartAfter.getAttribute('aria-checked')) !== 'true') {
+      throw new Error('"Neustart danach anfordern" ist nicht vorgewaehlt');
+    }
     await capture(page, 'geraet-installieren-typen');
     await page.getByRole('button', { name: 'Aufträge anlegen' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 });
@@ -277,6 +282,31 @@ await step('Hardware am Geraet', async () => {
   await capture(page, 'geraet-hardware');
 });
 
+await step('Anmeldungen am Geraet: je Konto, aufgeklappt der Verlauf', async () => {
+  const list = await (await page.request.get(`${base}/api/devices?search=LOGON-&limit=1`)).json();
+  if (list.items.length === 0) throw new Error('kein LOGON-Geraet - lief smoke.mjs vorher?');
+  await page.goto(`${base}/devices/${list.items[0].id}`);
+
+  await page.getByRole('tab', { name: /^Anmeldungen \(2\)/ }).click();
+  const row = page.locator('table tbody tr', { hasText: 'TEST\\lena' }).first();
+  await row.waitFor({ timeout: 15_000 });
+  await row.click();
+  await page.getByText('Konsole, offline').first().waitFor({ timeout: 5_000 });
+  if ((await page.locator('table tbody tr', { hasText: 'Remotedesktop' }).count()) === 0) {
+    throw new Error('die Anmeldung per Remotedesktop fehlt');
+  }
+  await capture(page, 'geraet-anmeldungen');
+});
+
+await step('Neustart ausstehend mit Quelle in den Check-ins', async () => {
+  const list = await (await page.request.get(`${base}/api/devices?search=SRC-&limit=1`)).json();
+  if (list.items.length === 0) throw new Error('kein SRC-Geraet - lief smoke.mjs vorher?');
+  await page.goto(`${base}/devices/${list.items[0].id}`);
+  await page.getByRole('tab', { name: /^Check-ins/ }).click();
+  await page.getByText('Windows Update und Windows-Komponenten').first().waitFor({ timeout: 15_000 });
+  await capture(page, 'geraet-checkins-neustart-quelle');
+});
+
 await step('Agent-Zustand zeigt nur Stoerungen aus dem juengsten Durchlauf', async () => {
   const list = await (await page.request.get(`${base}/api/devices?search=AGENTLOG-&limit=1`)).json();
   if (list.items.length === 0) throw new Error('kein AGENTLOG-Geraet - lief smoke.mjs vorher?');
@@ -325,6 +355,8 @@ await step('Installationen mit ihren Geraeten', async () => {
   await first.waitFor({ timeout: 15_000 });
   await first.click();
   await page.locator('table table a[href^="/devices/"]').first().waitFor({ timeout: 10_000 });
+  // Die juengste Installation aus smoke.mjs hat den Neustart mitbestellt.
+  await page.getByText('Neustart danach, falls nötig').first().waitFor({ timeout: 5_000 });
   await capture(page, 'installationen');
 });
 
@@ -335,6 +367,8 @@ await step('Neustarts: Anforderung mit Geraeten, Geraet mit Verlauf und Dialog',
   await first.click();
   const deviceLink = page.locator('table table a[href^="/devices/"]').first();
   await deviceLink.waitFor({ timeout: 10_000 });
+  // Automatische Neustarts nach einer Installation stehen dabei, mit Verweis.
+  await page.getByRole('link', { name: 'Automatisch nach der Installation' }).first().waitFor({ timeout: 5_000 });
   await capture(page, 'neustarts');
 
   // Das Geraet: Verlauf im eigenen Tab, und anfordern laesst sich ein neuer.

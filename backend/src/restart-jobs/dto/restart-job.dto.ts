@@ -79,6 +79,10 @@ export class RestartRulesDto {
 export class RestartRequestViewDto {
   id: string;
   reason: string | null;
+
+  /** Die Installation, nach der automatisch neu gestartet wird; null bei einer Anforderung von Hand. */
+  installationId: string | null;
+
   rules: RestartRulesDto;
   requestedDevices: number;
   skipped: RestartJobsSkippedDto | null;
@@ -111,6 +115,10 @@ export class RestartJobViewDto {
   id: string;
   requestId: string;
   reason: string | null;
+
+  /** Die Installation, nach der automatisch neu gestartet wird; null bei einer Anforderung von Hand. */
+  installationId: string | null;
+
   deviceId: string;
   hostname: string;
   state: RestartJobState;

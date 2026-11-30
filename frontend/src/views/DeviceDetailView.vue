@@ -21,6 +21,7 @@ import type {
   AgentUpdateJobView,
   CreateUpdateJobsResult,
   DeviceDetail,
+  DeviceLogonUser,
   DeviceUpdate,
   InstallAttempt,
   InstallJob,
@@ -52,9 +53,11 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import HardwareTab from '@/components/devices/HardwareTab.vue';
+import LogonsTab from '@/components/devices/LogonsTab.vue';
 import { CHASSIS_LABELS, deviceName } from '@/hardware';
 import HresultCell from '@/components/HresultCell.vue';
 import InstallDialog from '@/components/InstallDialog.vue';
+import InstallRestartStatus from '@/components/InstallRestartStatus.vue';
 import RestartDialog from '@/components/RestartDialog.vue';
 import RestartEvents from '@/components/RestartEvents.vue';
 import InstallResultList from '@/components/InstallResultList.vue';
@@ -68,6 +71,7 @@ import {
   JOB_STATE_LABELS,
   NOT_COMPLETED_BY_REBOOT_HINT,
   NOT_COMPLETED_BY_REBOOT_LABEL,
+  PENDING_REBOOT_SOURCES_HINT,
   RESTART_JOB_STATE_LABELS,
   UPDATE_SOURCE_LABELS,
   eventBadgeClass,
@@ -79,6 +83,7 @@ import {
   installSummary,
   jobBadgeClass,
   kbUrl,
+  pendingRebootSourcesLabel,
   restartJobBadgeClass,
   sourceBadgeClass,
 } from '@/format';
@@ -335,6 +340,10 @@ function togglePageUpdates(checked: boolean): void {
 const installDialog = ref(false);
 const restartDialog = ref(false);
 const restartJobs = ref<RestartJob[]>([]);
+const logonUsers = ref<DeviceLogonUser[]>([]);
+
+/** Wer den ausstehenden Neustart verlangt; null bei Agents vor 0.11.0. */
+const rebootSources = computed(() => pendingRebootSourcesLabel(latestCheckin.value?.pendingRebootSources));
 
 /** Ein offener Neustart steht neben „Letzter Neustart"; ein zweiter liesse sich ohnehin nicht anlegen. */
 const openRestart = computed(() =>
@@ -377,12 +386,13 @@ async function load(): Promise<void> {
   error.value = null;
 
   try {
-    const [detail, events, updateJobs, installs, restarts] = await Promise.all([
+    const [detail, events, updateJobs, installs, restarts, logons] = await Promise.all([
       get<DeviceDetail>(`/api/devices/${props.id}`),
       get<Timeline>(`/api/devices/${props.id}/timeline`, { limit: 100 }),
       get<AgentUpdateJobView[]>('/api/agent-update-jobs', { deviceId: props.id, limit: 50 }),
       get<InstallJob[]>('/api/install-jobs', { deviceId: props.id, limit: 50 }),
       get<RestartJob[]>('/api/restart-jobs', { deviceId: props.id, limit: 50 }),
+      get<DeviceLogonUser[]>(`/api/devices/${props.id}/logons`),
     ]);
 
     device.value = detail;
@@ -391,6 +401,7 @@ async function load(): Promise<void> {
     jobs.value = updateJobs;
     installJobs.value = installs;
     restartJobs.value = restarts;
+    logonUsers.value = logons;
 
     // Was inzwischen installiert oder zurückgezogen ist, fällt aus der Auswahl.
     const open = new Set(installableUpdates.value.map((update) => update.updateId));
@@ -488,9 +499,14 @@ onMounted(load);
               </Badge>
               <SourceLegend />
             </span>
-            <Badge v-if="latestCheckin?.pendingReboot" variant="outline" class="border-warning/40 text-warning-foreground dark:text-warning">
+            <Badge
+              v-if="latestCheckin?.pendingReboot"
+              variant="outline"
+              class="border-warning/40 text-warning-foreground dark:text-warning"
+              :title="rebootSources ? PENDING_REBOOT_SOURCES_HINT : undefined"
+            >
               <AlertTriangle class="size-3" />
-              Neustart ausstehend
+              Neustart ausstehend<template v-if="rebootSources"> · {{ rebootSources }}</template>
             </Badge>
           </div>
         </div>
@@ -668,6 +684,7 @@ onMounted(load);
           <TabsTrigger value="updates">Offene Updates ({{ openUpdates.length }})</TabsTrigger>
           <TabsTrigger value="installs">Installationen ({{ installJobs.length }})</TabsTrigger>
           <TabsTrigger value="restarts">Neustarts ({{ restartJobs.length }})</TabsTrigger>
+          <TabsTrigger value="logons">Anmeldungen ({{ logonUsers.length }})</TabsTrigger>
           <TabsTrigger value="timeline">Verlauf ({{ timelineTotal }})</TabsTrigger>
           <TabsTrigger value="checkins">Check-ins ({{ device.checkins.length }})</TabsTrigger>
           <TabsTrigger value="agent">Agent-Updates ({{ jobs.length }})</TabsTrigger>
@@ -966,6 +983,7 @@ onMounted(load);
                       >
                         {{ job.error }}
                       </span>
+                      <InstallRestartStatus :job="job" />
                     </TableCell>
                   </TableRow>
 
@@ -1019,6 +1037,9 @@ onMounted(load);
                     <TableCell>{{ formatDateTime(job.createdAt) }}</TableCell>
                     <TableCell>
                       <div>{{ job.reason ?? '—' }}</div>
+                      <div v-if="job.installationId" class="text-muted-foreground text-xs">
+                        Automatisch nach der Installation
+                      </div>
                       <RouterLink
                         :to="{ name: 'restarts', query: { request: job.requestId } }"
                         class="text-primary text-xs hover:underline"
@@ -1097,6 +1118,15 @@ onMounted(load);
           </p>
         </TabsContent>
 
+        <!-- ===================== Anmeldungen ===================== -->
+        <TabsContent value="logons">
+          <LogonsTab
+            :users="logonUsers"
+            :last-logon-user="device.lastLogonUser"
+            :last-logon-display-name="device.lastLogonDisplayName"
+          />
+        </TabsContent>
+
         <!-- ===================== Check-ins ===================== -->
         <TabsContent value="checkins">
           <div class="rounded-md border">
@@ -1109,13 +1139,14 @@ onMounted(load);
                     <span class="inline-flex items-center gap-1">Quelle <SourceLegend /></span>
                   </TableHead>
                   <TableHead>WSUS-Server</TableHead>
+                  <TableHead :title="PENDING_REBOOT_SOURCES_HINT">Neustart ausstehend</TableHead>
                   <TableHead class="w-24">Agent</TableHead>
                 </TableRow>
               </TableHeader>
 
               <TableBody>
                 <TableRow v-if="device.checkins.length === 0">
-                  <TableCell :colspan="5" class="text-muted-foreground py-8 text-center">
+                  <TableCell :colspan="6" class="text-muted-foreground py-8 text-center">
                     Noch keine Check-ins.
                   </TableCell>
                 </TableRow>
@@ -1130,6 +1161,13 @@ onMounted(load);
                   </TableCell>
                   <TableCell class="text-muted-foreground truncate text-xs">
                     {{ checkin.wsusServerUrl ?? '—' }}
+                  </TableCell>
+                  <!-- Ab 0.11.0 mit Quelle; davor nur ja oder nein. -->
+                  <TableCell class="text-sm">
+                    <template v-if="checkin.pendingReboot">
+                      {{ pendingRebootSourcesLabel(checkin.pendingRebootSources) ?? 'ja' }}
+                    </template>
+                    <span v-else class="text-muted-foreground">—</span>
                   </TableCell>
                   <TableCell class="tabular">{{ checkin.agentVersion ?? '—' }}</TableCell>
                 </TableRow>

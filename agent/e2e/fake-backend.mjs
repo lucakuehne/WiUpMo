@@ -35,6 +35,8 @@ const state = {
   /** Wie oft die Hardware mitkam, und die zuletzt gemeldete. */
   hardwareReports: 0,
   hardware: null,
+  /** Alle gemeldeten Anmeldungen, in Reihenfolge. */
+  logons: [],
 };
 
 function log(message) {
@@ -61,6 +63,9 @@ function recordCheckin(snapshots) {
       state.hardwareReports++;
       state.hardware = snapshot.hardware;
     }
+    if (Array.isArray(snapshot.logons)) {
+      state.logons.push(...snapshot.logons);
+    }
   }
   const last = snapshots.at(-1);
   if (last) {
@@ -71,6 +76,8 @@ function recordCheckin(snapshots) {
       diagnostics: last.diagnostics ?? null,
       // Fehlt die Liste, war Windows Update auf dem Geraet nicht lesbar.
       hasAvailableUpdates: Array.isArray(last.availableUpdates),
+      pendingReboot: last.pendingReboot,
+      pendingRebootSources: last.pendingRebootSources ?? null,
     };
     log(`Check-in von ${last.agentVersion} (${snapshots.length} Snapshot(s))`);
   }

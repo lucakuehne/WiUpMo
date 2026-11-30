@@ -61,7 +61,13 @@ import SortHead from '@/components/SortHead.vue';
 import SourceLegend from '@/components/SourceLegend.vue';
 import TablePager from '@/components/TablePager.vue';
 import { formatDnPath } from '@/dn';
-import { UPDATE_SOURCE_LABELS, formatDateTime, formatRelative, sourceBadgeClass } from '@/format';
+import {
+  UPDATE_SOURCE_LABELS,
+  formatDateTime,
+  formatRelative,
+  pendingRebootSourcesLabel,
+  sourceBadgeClass,
+} from '@/format';
 
 const route = useRoute();
 const router = useRouter();
@@ -112,6 +118,12 @@ const staleDaysText = ref<string | number>('');
 /** Letzter Neustart länger her als so viele Tage. Geräte ohne bekannten Neustart fallen heraus. */
 const notRebootedDaysText = ref<string | number>('');
 const hasOpenSecurity = ref(false);
+
+/** „Neustart ausstehend“, ab Agent 0.11.0 mit der Quelle. */
+function rebootTitle(sources: string[] | null): string {
+  const label = pendingRebootSourcesLabel(sources);
+  return label ? `Neustart ausstehend: ${label}` : 'Neustart ausstehend';
+}
 
 function daysOf(input: string | number): number | undefined {
   const text = String(input).trim();
@@ -945,8 +957,8 @@ onMounted(() => {
                     <span v-else class="text-muted-foreground" title="Erst ab Agent 0.8.0 bekannt">—</span>
                     <span
                       v-if="row.pendingReboot"
-                      title="Neustart ausstehend"
-                      aria-label="Neustart ausstehend"
+                      :title="rebootTitle(row.pendingRebootSources)"
+                      :aria-label="rebootTitle(row.pendingRebootSources)"
                       class="inline-flex"
                     >
                       <AlertTriangle class="text-warning size-4" />
