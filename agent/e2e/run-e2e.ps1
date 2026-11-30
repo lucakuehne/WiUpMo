@@ -350,7 +350,10 @@ try {
   if ($expectedLogons -gt 0) {
     Wait-Until 'Anmeldungen gemeldet' 120 { @((Get-State).logons).Count -gt 0 } | Out-Null
     $logons = @((Get-State).logons)
-    Assert-That (@($logons).Count -le $expectedLogons) "Nicht mehr als im Protokoll: $(@($logons).Count) von $expectedLogons"
+    # Die Neuinstallation ohne Datenverzeichnis liest das Protokoll von vorn und
+    # meldet dieselben Anmeldungen noch einmal; das Backend verwirft die Doppel.
+    $distinct = @($logons | Group-Object { "$($_.sid)|$($_.at)" }).Count
+    Assert-That ($distinct -le $expectedLogons) "Nicht mehr als im Protokoll: $distinct von $expectedLogons"
     Assert-That (@($logons | Where-Object { $_.kind -notin 'console', 'remote', 'cached' -or $_.sid -notmatch '^S-1-(5-21|12-1)-' }).Count -eq 0) 'Nur echte Konten, bekannte Arten'
   }
   # Die Warnung stuende erst im naechsten Check-in; im Protokoll steht sie sofort.
