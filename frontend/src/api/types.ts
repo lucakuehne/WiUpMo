@@ -557,6 +557,12 @@ export interface RestartSettings {
   expiryDays: number;
 }
 
+/** Wie der Benutzer verschieben darf und wann spätestens neu gestartet wird. */
+export type RestartRules = Pick<
+  RestartSettings,
+  'deferralMinutes' | 'nextMorningHour' | 'maxDeferrals' | 'deadlineHours' | 'countdownMinutes'
+>;
+
 export type RestartJobState =
   | 'pending'
   | 'delivered'

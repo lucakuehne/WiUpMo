@@ -8,9 +8,11 @@ import type {
   CreateInstallJobsResult,
   InstallJobScope,
   InstallPreview,
+  RestartRules,
   SettingsView,
   UpdateClassification,
 } from '@/api/types';
+import RestartRulesFields from '@/components/RestartRulesFields.vue';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -61,6 +63,16 @@ const notBeforeLocal = ref('');
 const spreadMinutes = ref(15);
 const restartAfter = ref(true);
 const expiryDays = ref<number | null>(null);
+
+/**
+ * Regeln für den Neustart dieses Laufs, vorbelegt mit denen aus den
+ * Einstellungen. Noch nicht änderbar: Die Felder stehen ausgegraut da und
+ * gehen nicht mit. Zum Freischalten hier `true` setzen, die Regeln mit dem
+ * Auftrag schicken und im Backend an der Anforderung der Installation
+ * speichern statt der aus den Einstellungen.
+ */
+const RULES_EDITABLE = false;
+const restartRules = ref<RestartRules | null>(null);
 const busy = ref(false);
 const error = ref<string | null>(null);
 
@@ -127,6 +139,20 @@ watch(
     ]);
     preview.value = previewResult.status === 'fulfilled' ? previewResult.value.classifications : null;
     expiryDays.value = settings.status === 'fulfilled' ? settings.value.install.expiryDays : null;
+
+    if (settings.status === 'fulfilled') {
+      const { deferralMinutes, nextMorningHour, maxDeferrals, deadlineHours, countdownMinutes } =
+        settings.value.restart;
+      restartRules.value = {
+        deferralMinutes: [...deferralMinutes],
+        nextMorningHour,
+        maxDeferrals,
+        deadlineHours,
+        countdownMinutes,
+      };
+    } else {
+      restartRules.value = null;
+    }
   },
 );
 
@@ -186,7 +212,7 @@ async function submit(): Promise<void> {
 
 <template>
   <Dialog :open="open" @update:open="(value: boolean) => emit('update:open', value)">
-    <DialogContent class="sm:max-w-2xl">
+    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>
           Offene Updates installieren
@@ -281,12 +307,30 @@ async function submit(): Promise<void> {
           <span>
             <span class="font-medium">Neustart danach anfordern, falls nötig</span>
             <span id="restart-after-hint" class="text-muted-foreground block text-xs">
-              Braucht ein Gerät nach der Installation einen Neustart, fordert WiUpMo ihn sofort an —
-              mit den Regeln unter Einstellungen → Betrieb: Der Benutzer kann verschieben; ist niemand
-              angemeldet, startet das Gerät gleich neu. Server werden nicht neu gestartet.
+              Braucht ein Gerät nach der Installation einen Neustart, fordert WiUpMo ihn sofort an:
+              Der Benutzer kann nach den Regeln unten verschieben; ist niemand angemeldet, startet das
+              Gerät gleich neu. Server werden nicht neu gestartet.
             </span>
           </span>
         </label>
+
+        <!-- Vorbereitet für Regeln je Lauf; bis dahin ausgegraut mit den Standardwerten. -->
+        <section v-if="restartAfter" class="ml-6 space-y-3 rounded-md border p-3" aria-labelledby="restart-rules-title">
+          <div>
+            <h3 id="restart-rules-title" class="font-medium">Regeln für diesen Neustart</h3>
+            <p v-if="!RULES_EDITABLE" class="text-muted-foreground text-xs">
+              Noch nicht je Installation einstellbar — es gelten die Standardwerte unter
+              Einstellungen → Betrieb → Neustarts.
+            </p>
+          </div>
+          <RestartRulesFields
+            v-if="restartRules"
+            :rules="restartRules"
+            id-prefix="install-restart"
+            :disabled="!RULES_EDITABLE"
+          />
+          <p v-else class="text-muted-foreground text-xs">Die Standardwerte liessen sich nicht laden.</p>
+        </section>
 
         <p class="text-muted-foreground text-xs">
           Ausgeführt von Agents ab 0.7.0; ältere werden übergangen.

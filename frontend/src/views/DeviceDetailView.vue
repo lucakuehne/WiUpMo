@@ -684,11 +684,11 @@ onMounted(load);
           <TabsTrigger value="updates">Offene Updates ({{ openUpdates.length }})</TabsTrigger>
           <TabsTrigger value="installs">Installationen ({{ installJobs.length }})</TabsTrigger>
           <TabsTrigger value="restarts">Neustarts ({{ restartJobs.length }})</TabsTrigger>
-          <TabsTrigger value="logons">Anmeldungen ({{ logonUsers.length }})</TabsTrigger>
           <TabsTrigger value="timeline">Verlauf ({{ timelineTotal }})</TabsTrigger>
           <TabsTrigger value="checkins">Check-ins ({{ device.checkins.length }})</TabsTrigger>
           <TabsTrigger value="agent">Agent-Updates ({{ jobs.length }})</TabsTrigger>
           <TabsTrigger value="log">Agent-Protokoll ({{ agentLogs.length }})</TabsTrigger>
+          <TabsTrigger value="logons">Anmeldungen ({{ logonUsers.length }})</TabsTrigger>
           <TabsTrigger value="hardware">Hardware</TabsTrigger>
         </TabsList>
 
@@ -1118,15 +1118,6 @@ onMounted(load);
           </p>
         </TabsContent>
 
-        <!-- ===================== Anmeldungen ===================== -->
-        <TabsContent value="logons">
-          <LogonsTab
-            :users="logonUsers"
-            :last-logon-user="device.lastLogonUser"
-            :last-logon-display-name="device.lastLogonDisplayName"
-          />
-        </TabsContent>
-
         <!-- ===================== Check-ins ===================== -->
         <TabsContent value="checkins">
           <div class="rounded-md border">
@@ -1287,6 +1278,15 @@ onMounted(load);
               </TableBody>
             </Table>
           </div>
+        </TabsContent>
+
+        <!-- ===================== Anmeldungen ===================== -->
+        <TabsContent value="logons">
+          <LogonsTab
+            :users="logonUsers"
+            :last-logon-user="device.lastLogonUser"
+            :last-logon-display-name="device.lastLogonDisplayName"
+          />
         </TabsContent>
 
         <!-- ===================== Hardware ===================== -->

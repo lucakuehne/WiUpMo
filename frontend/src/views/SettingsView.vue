@@ -41,7 +41,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -59,13 +58,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import AdSyncLog from '@/components/AdSyncLog.vue';
 import GroupPicker from '@/components/GroupPicker.vue';
 import OuPicker from '@/components/OuPicker.vue';
+import RestartRulesFields from '@/components/RestartRulesFields.vue';
 import { domainOfDn, formatDnPath } from '@/dn';
-import { durationLabel } from '@/format';
 import { PROMPT_PLACEHOLDERS, renderPromptText } from '@/restart-prompt';
 import {
   adjustPortForScheme,
@@ -385,23 +385,6 @@ const saveThresholds = () => void save('thresholds', savingThresholds, { ...thre
 const saveRetention = () => void save('retention', savingRetention, { ...retention });
 const saveInstall = () => void save('install', savingInstall, { ...install });
 const saveRestart = () => void save('restart', savingRestart, { ...restart });
-
-/** Die Wahlen zum Verschieben, die angeboten werden — plus bereits gespeicherte, falls andere. */
-const deferralChoices = computed(() =>
-  [...new Set([15, 30, 60, 120, 240, 480, ...restart.deferralMinutes])].sort((a, b) => a - b),
-);
-
-function toggleDeferral(minutes: number, checked: boolean): void {
-  const next = new Set(restart.deferralMinutes);
-  if (checked) next.add(minutes);
-  else next.delete(minutes);
-  restart.deferralMinutes = [...next].sort((a, b) => a - b);
-}
-
-/** „Bis morgen" an oder aus; beim Einschalten gilt 8 Uhr. */
-function toggleNextMorning(enabled: boolean): void {
-  restart.nextMorningHour = enabled ? 8 : null;
-}
 
 // --- Active Directory ------------------------------------------------------
 
@@ -1371,60 +1354,12 @@ onMounted(load);
             </CardHeader>
 
             <CardContent class="space-y-4">
-              <fieldset class="space-y-1.5">
-                <legend class="mb-1.5 text-sm font-medium">Verschieben um</legend>
-                <div class="flex flex-wrap gap-x-4 gap-y-1.5">
-                  <label
-                    v-for="minutes in deferralChoices"
-                    :key="minutes"
-                    class="flex items-center gap-2 text-sm"
-                  >
-                    <Checkbox
-                      :model-value="restart.deferralMinutes.includes(minutes)"
-                      @update:model-value="toggleDeferral(minutes, $event === true)"
-                    />
-                    {{ durationLabel(minutes) }}
-                  </label>
-                </div>
-              </fieldset>
-
-              <div class="flex flex-wrap items-center gap-3">
-                <Switch
-                  id="r-morning"
-                  :model-value="restart.nextMorningHour !== null"
-                  @update:model-value="toggleNextMorning($event === true)"
-                />
-                <Label for="r-morning">Bis zum nächsten Morgen um</Label>
-                <Input
-                  v-if="restart.nextMorningHour !== null"
-                  v-model.number="restart.nextMorningHour"
-                  type="number"
-                  min="0"
-                  max="23"
-                  class="w-20"
-                  aria-label="Uhrzeit (Stunde)"
-                />
-                <span v-if="restart.nextMorningHour !== null" class="text-sm">Uhr</span>
-              </div>
-
-              <div class="grid gap-4 sm:grid-cols-2">
-                <div class="space-y-1.5">
-                  <Label for="r-max">Höchstens so oft verschieben</Label>
-                  <Input id="r-max" v-model.number="restart.maxDeferrals" type="number" min="0" max="10" class="w-40" />
-                </div>
-                <div class="space-y-1.5">
-                  <Label for="r-deadline">Spätestens nach (Stunden)</Label>
-                  <Input id="r-deadline" v-model.number="restart.deadlineHours" type="number" min="1" max="168" class="w-40" />
-                </div>
-                <div class="space-y-1.5">
-                  <Label for="r-countdown">Letzter Countdown (Minuten)</Label>
-                  <Input id="r-countdown" v-model.number="restart.countdownMinutes" type="number" min="1" max="60" class="w-40" />
-                </div>
+              <RestartRulesFields :rules="restart" id-prefix="r">
                 <div class="space-y-1.5">
                   <Label for="r-expiry">Nicht abgeholt verfällt nach (Tagen)</Label>
                   <Input id="r-expiry" v-model.number="restart.expiryDays" type="number" min="1" max="30" class="w-40" />
                 </div>
-              </div>
+              </RestartRulesFields>
               <p class="text-muted-foreground text-xs">
                 Die Frist zählt ab der ersten Meldung. Ist niemand angemeldet, startet das Gerät
                 sofort neu; Server werden nie neu gestartet.

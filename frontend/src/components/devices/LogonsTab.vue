@@ -97,9 +97,10 @@ function displayName(user: DeviceLogonUser): string | null {
             <TableRow v-if="expanded.has(user.sid)" class="bg-muted/30 hover:bg-muted/30">
               <TableCell />
               <TableCell :colspan="4" class="py-2">
-                <ul class="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                  <li v-for="logon in user.history" :key="logon.at" class="flex items-center gap-2">
-                    <span class="tabular">{{ formatDateTime(logon.at) }}</span>
+                <!-- Untereinander, neueste oben: liest sich wie ein Protokoll. -->
+                <ul class="space-y-1 text-sm">
+                  <li v-for="logon in user.history" :key="logon.at" class="flex items-center gap-3">
+                    <span class="tabular w-32 shrink-0">{{ formatDateTime(logon.at) }}</span>
                     <span class="text-muted-foreground text-xs" :title="LOGON_KIND_HINTS[logon.kind]">
                       {{ logonKindLabel(logon.kind) }}
                     </span>

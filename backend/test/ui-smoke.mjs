@@ -226,6 +226,14 @@ await step('Installationsauftrag im Geraetedetail', async () => {
     if ((await restartAfter.getAttribute('aria-checked')) !== 'true') {
       throw new Error('"Neustart danach anfordern" ist nicht vorgewaehlt');
     }
+    // Die Regeln je Lauf sind vorbereitet: sichtbar, mit den Standardwerten, noch gesperrt.
+    await page.getByRole('heading', { name: 'Regeln für diesen Neustart' }).waitFor({ timeout: 5_000 });
+    const defaults = (await (await page.request.get(`${base}/api/settings`)).json()).restart;
+    const maxField = page.locator('#install-restart-max');
+    if (!(await maxField.isDisabled())) throw new Error('die Regeln im Installationsdialog sind schon aenderbar');
+    if ((await maxField.inputValue()) !== String(defaults.maxDeferrals)) {
+      throw new Error(`Verschiebungen zeigen ${await maxField.inputValue()} statt ${defaults.maxDeferrals}`);
+    }
     await capture(page, 'geraet-installieren-typen');
     await page.getByRole('button', { name: 'Aufträge anlegen' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 });
