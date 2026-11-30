@@ -213,8 +213,10 @@ Ab 0.11.1 geht mit jedem Snapshot mit, wer gerade angemeldet ist, wie bei
 `query user`: Sitzung, Konto mit SID, Konsole oder Remotedesktop, aktiv oder
 getrennt, gesperrt, Anmeldezeit und letzte Eingabe. Die Angaben kommen aus
 `WTSEnumerateSessions` und `WTSSessionInfoEx`, die SID aus dem Anmeldetoken
-der Sitzung. Eine letzte Eingabe führt Windows nur für Remotedesktop-Sitzungen;
-an der Konsole bleibt der Leerlauf deshalb leer, wie bei `query user`.
+der Sitzung. Die letzte Eingabe führt Windows nur für Remotedesktop-Sitzungen.
+An der Konsole liefert `WTSSessionInfoEx` einen veralteten Wert, oft älter als
+die Anmeldung. Der Agent schickt ihn mit, das Backend verwirft ihn; der
+Leerlauf bleibt an der Konsole leer, wie bei `query user`.
 
 Zum Nachsehen von Hand, als Administrator:
 

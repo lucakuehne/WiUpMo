@@ -12,6 +12,7 @@ import {
   HistoryEntryDto,
   HistoryOperation,
   OperationResultCode,
+  SessionDto,
   SnapshotDto,
 } from './dto/snapshot.dto.js';
 import { buildValuesClause } from './sql-values.js';
@@ -598,10 +599,29 @@ export class CheckinService {
         snapshot.host.lastLogonDisplayName ?? null,
         snapshot.host.lastBootAt ?? null,
         snapshot.hardware ? JSON.stringify(snapshot.hardware) : null,
-        snapshot.sessions ? JSON.stringify(snapshot.sessions) : null,
+        snapshot.sessions ? JSON.stringify(snapshot.sessions.map(withPlausibleLastInput)) : null,
       ],
     );
   }
+}
+
+/**
+ * Die letzte Eingabe einer Sitzung nur, wo Windows sie fuehrt: bei
+ * Remotedesktop. An der Konsole liefert `WTSSessionInfoEx` einen veralteten
+ * Wert — Tage alt, aelter als die Anmeldung —, und der Leerlauf stuende
+ * laenger da als die Sitzung. `query user` zeigt dort ebenfalls keinen. Was vor
+ * der Anmeldung laege, kann auch bei Remotedesktop nicht stimmen.
+ */
+function withPlausibleLastInput(session: SessionDto): SessionDto {
+  if (session.lastInputAt === undefined) return session;
+
+  const plausible =
+    session.kind === 'remote'
+    && (session.logonAt === undefined || new Date(session.lastInputAt) >= new Date(session.logonAt));
+  if (plausible) return session;
+
+  const { lastInputAt: _stale, ...rest } = session;
+  return rest;
 }
 
 /** Der Snapshot ohne Store-Apps (siehe isStoreApp). */

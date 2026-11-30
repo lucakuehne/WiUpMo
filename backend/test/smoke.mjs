@@ -1276,7 +1276,8 @@ await step('Angemeldete Benutzer: Stand vom letzten Check-in, ohne Angabe bleibt
   assert.deepEqual([detail.sessions, detail.sessionsReportedAt], [null, null], 'vor 0.11.1: nie gemeldet');
 
   const sessions = [
-    { sessionId: 1, user: 'TEST\\lena', sid: 'S-1-5-21-1000-2000-3000-1104', kind: 'console', state: 'active', locked: true, logonAt: minutesAgo(240) },
+    // Die letzte Eingabe an der Konsole ist bei Windows veraltet, hier aelter als die Anmeldung.
+    { sessionId: 1, user: 'TEST\\lena', sid: 'S-1-5-21-1000-2000-3000-1104', kind: 'console', state: 'active', locked: true, logonAt: minutesAgo(240), lastInputAt: minutesAgo(2 * 24 * 60) },
     { sessionId: 3, user: 'TEST\\admin.kurt', sid: 'S-1-5-21-1000-2000-3000-1500', kind: 'remote', state: 'active', locked: false, logonAt: minutesAgo(60), lastInputAt: minutesAgo(25) },
     { sessionId: 4, user: 'TEST\\max', state: 'disconnected', logonAt: minutesAgo(600) },
   ];
@@ -1288,6 +1289,11 @@ await step('Angemeldete Benutzer: Stand vom letzten Check-in, ohne Angabe bleibt
     [[1, 'TEST\\lena', 'console', 'active', true], [3, 'TEST\\admin.kurt', 'remote', 'active', false], [4, 'TEST\\max', null, 'disconnected', null]],
   );
   assert.equal(new Date(detail.sessionsReportedAt).getTime(), new Date(reported.collectedAt).getTime());
+  assert.deepEqual(
+    detail.sessions.map((s) => s.lastInputAt ?? null).map((at) => (at ? new Date(at).getTime() : null)),
+    [null, new Date(sessions[1].lastInputAt).getTime(), null],
+    'letzte Eingabe nur bei Remotedesktop',
+  );
 
   // Ohne Angabe bleibt der Stand; eine leere Liste heisst: niemand angemeldet.
   await checkin(agent, sessDevice.token, snapshot({ hostInfo: sessHost, collectedAt: minutesAgo(3) }));

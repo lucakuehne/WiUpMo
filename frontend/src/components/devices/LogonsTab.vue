@@ -52,9 +52,14 @@ function signedIn(user: DeviceLogonUser): boolean {
   );
 }
 
-/** Leerlauf bis zum Stand des Check-ins, wie `query user`; ohne letzte Eingabe unbekannt. */
+/**
+ * Leerlauf bis zum Stand des Check-ins, wie `query user`. Nur bei
+ * Remotedesktop: An der Konsole führt Windows die letzte Eingabe nicht, der
+ * Wert ist veraltet. Vor der Anmeldung kann sie ohnehin nicht liegen.
+ */
 function idleLabel(session: DeviceSession): string {
-  if (!session.lastInputAt || !props.sessionsReportedAt) return '—';
+  if (!session.lastInputAt || !props.sessionsReportedAt || session.kind !== 'remote') return '—';
+  if (session.logonAt && new Date(session.lastInputAt) < new Date(session.logonAt)) return '—';
   const minutes = Math.floor(
     (new Date(props.sessionsReportedAt).getTime() - new Date(session.lastInputAt).getTime()) / 60_000,
   );
