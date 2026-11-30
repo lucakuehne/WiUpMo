@@ -27,6 +27,7 @@ internal static class NativeMethods
     {
         UserName = 5,
         DomainName = 7,
+        SessionInfoEx = 25,
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -35,6 +36,56 @@ internal static class NativeMethods
         public int SessionId;
         public IntPtr WinStationName;
         public int State;
+    }
+
+    /// <summary>Gesperrt bzw. entsperrt in <see cref="WtsInfoExLevel1.SessionFlags"/>; sonst unbekannt.</summary>
+    public const int WtsSessionStateLock = 0;
+    public const int WtsSessionStateUnlock = 1;
+
+    /// <summary>
+    /// <c>WTSINFOEXW</c>: Stufe und Angaben. Die Angaben beginnen bei Byte 8 —
+    /// sie enthalten 64-Bit-Werte und sind entsprechend ausgerichtet.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct WtsInfoEx
+    {
+        public int Level;
+        public WtsInfoExLevel1 Data;
+    }
+
+    /// <summary>
+    /// <c>WTSINFOEX_LEVEL1_W</c>. Die Zeiten sind FILETIME in UTC, 0 heisst
+    /// unbekannt. Die Namen sind auf 20 bzw. 17 Zeichen gekuerzt; vollstaendig
+    /// kommen sie ueber <see cref="WtsInfoClass.UserName"/> und
+    /// <see cref="WtsInfoClass.DomainName"/>.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct WtsInfoExLevel1
+    {
+        public int SessionId;
+        public int SessionState;
+        public int SessionFlags;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 33)]
+        public string WinStationName;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)]
+        public string UserName;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 18)]
+        public string DomainName;
+
+        public long LogonTime;
+        public long ConnectTime;
+        public long DisconnectTime;
+        public long LastInputTime;
+        public long CurrentTime;
+        public int IncomingBytes;
+        public int OutgoingBytes;
+        public int IncomingFrames;
+        public int OutgoingFrames;
+        public int IncomingCompressedBytes;
+        public int OutgoingCompressedBytes;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

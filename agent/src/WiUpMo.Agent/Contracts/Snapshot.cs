@@ -218,6 +218,35 @@ public sealed class LogonEntry
     public required string Kind { get; init; }
 }
 
+/// <summary>Eine Sitzung mit angemeldetem Benutzer, wie sie <c>query user</c> zeigt.</summary>
+public sealed class SessionEntry
+{
+    public required int SessionId { get; init; }
+
+    /// <summary>Konto mit Domaene.</summary>
+    public required string User { get; init; }
+
+    /// <summary>Aus dem Anmeldetoken; null, wenn es sich nicht lesen liess.</summary>
+    public string? Sid { get; init; }
+
+    /// <summary>
+    /// <see cref="LogonKind.Console"/> oder <see cref="LogonKind.Remote"/>;
+    /// null bei einer getrennten Sitzung, die keiner Verbindung mehr gehoert.
+    /// </summary>
+    public string? Kind { get; init; }
+
+    /// <summary><c>active</c> oder <c>disconnected</c>.</summary>
+    public required string State { get; init; }
+
+    /// <summary>Bildschirm gesperrt; null, wenn Windows es nicht sagt.</summary>
+    public bool? Locked { get; init; }
+
+    public DateTimeOffset? LogonAt { get; init; }
+
+    /// <summary>Letzte Eingabe — daraus der Leerlauf; null, wenn Windows sie nicht fuehrt.</summary>
+    public DateTimeOffset? LastInputAt { get; init; }
+}
+
 /// <summary>Woher ein ausstehender Neustart kommt, wie es das Backend erwartet.</summary>
 public static class PendingRebootSource
 {
@@ -288,9 +317,15 @@ public sealed class Snapshot
 
     /// <summary>
     /// Anmeldungen seit den zuletzt gemeldeten, aelteste zuerst; weggelassen,
-    /// wenn keine dazukamen. Ab 0.11.0.
+    /// wenn keine dazukamen. Ab 0.11.0, ab 0.11.1 ohne Entsperren.
     /// </summary>
     public IReadOnlyList<LogonEntry>? Logons { get; init; }
+
+    /// <summary>
+    /// Wer gerade angemeldet ist, mit jedem Snapshot — leer, wenn niemand.
+    /// Null, wenn sich die Sitzungen nicht lesen liessen. Ab 0.11.1.
+    /// </summary>
+    public IReadOnlyList<SessionEntry>? Sessions { get; init; }
 }
 
 public sealed class BatchCheckinRequest

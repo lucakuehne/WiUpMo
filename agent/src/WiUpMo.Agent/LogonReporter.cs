@@ -20,7 +20,12 @@ namespace WiUpMo.Agent;
 /// </summary>
 public sealed class LogonReporter(LogonReader reader, SnapshotQueue queue)
 {
-    private const string ReadUntilKey = "logons_read_until";
+    /// <summary>
+    /// Ab 0.11.1 ein neuer Schluessel: 0.11.0 zaehlte auch das Entsperren, das
+    /// Backend hat dessen Anmeldungen verworfen. Mit dem neuen Schluessel liest
+    /// der Agent noch einmal von vorn und baut den Verlauf neu auf.
+    /// </summary>
+    private const string ReadUntilKey = "session_logons_read_until";
 
     private static readonly TimeSpan ReadEvery = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan FirstLookBack = TimeSpan.FromDays(90);

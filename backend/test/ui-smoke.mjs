@@ -296,7 +296,12 @@ await step('Anmeldungen am Geraet: je Konto, aufgeklappt der Verlauf', async () 
   await page.goto(`${base}/devices/${list.items[0].id}`);
 
   await page.getByRole('tab', { name: /^Anmeldungen \(2\)/ }).click();
-  const row = page.locator('table tbody tr', { hasText: 'TEST\\lena' }).first();
+
+  // Wie query user: wer gerade angemeldet ist, oben.
+  await page.getByRole('heading', { name: 'Aktuell angemeldet' }).waitFor({ timeout: 15_000 });
+  await page.getByText('gesperrt', { exact: true }).first().waitFor({ timeout: 5_000 });
+
+  const row = page.locator('table tbody tr', { hasText: 'TEST\\lena' }).filter({ hasText: 'angemeldet' }).first();
   await row.waitFor({ timeout: 15_000 });
   await row.click();
   await page.getByText('Konsole, offline').first().waitFor({ timeout: 5_000 });

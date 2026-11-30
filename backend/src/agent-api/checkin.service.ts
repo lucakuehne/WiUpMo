@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
+import { isVersionAtLeast } from '../common/agent-version.js';
 import { isPostRebootPending } from '../common/post-reboot.js';
 import { isStoreApp } from '../common/store-apps.js';
 import { Device } from '../database/entities/index.js';
@@ -28,6 +29,9 @@ interface CatalogEntry {
   sizeBytes: string | null;
   supportUrl: string | null;
 }
+
+/** Ab dieser Version zaehlen die gemeldeten Anmeldungen; 0.11.0 zaehlte das Entsperren mit. */
+export const MIN_LOGON_AGENT_VERSION = '0.11.1';
 
 interface ExistingState {
   updateId: string;
@@ -153,10 +157,13 @@ export class CheckinService {
    * Neue Anmeldungen. Was schon da ist — gleiches Konto, gleicher Zeitpunkt —
    * bleibt, wie es ist: Ein neu installierter Agent liest das Protokoll noch
    * einmal von vorn.
+   *
+   * Erst ab 0.11.1: 0.11.0 zaehlte auch das Entsperren als Anmeldung. Was
+   * solche Agents noch schicken, bis sie aktualisiert sind, faellt weg.
    */
   private async writeLogons(manager: EntityManager, deviceId: string, snapshot: SnapshotDto): Promise<void> {
     const logons = snapshot.logons ?? [];
-    if (logons.length === 0) return;
+    if (logons.length === 0 || !isVersionAtLeast(snapshot.agentVersion, MIN_LOGON_AGENT_VERSION)) return;
 
     await manager.query(
       `INSERT INTO device_logons (device_id, user_name, user_sid, kind, occurred_at)
@@ -564,6 +571,18 @@ export class CheckinService {
            THEN $2
            ELSE hardware_reported_at
          END,
+         -- Wer gerade angemeldet ist: ein Stand, kein Verlauf. Kommt ab 0.11.1
+         -- mit jedem Snapshot, leer heisst niemand; fehlt er, bleibt der letzte.
+         sessions = CASE
+           WHEN $13::jsonb IS NOT NULL AND (last_seen_at IS NULL OR last_seen_at <= $2)
+           THEN $13::jsonb
+           ELSE sessions
+         END,
+         sessions_reported_at = CASE
+           WHEN $13::jsonb IS NOT NULL AND (last_seen_at IS NULL OR last_seen_at <= $2)
+           THEN $2
+           ELSE sessions_reported_at
+         END,
          updated_at    = now()
        WHERE id = $1`,
       [
@@ -579,6 +598,7 @@ export class CheckinService {
         snapshot.host.lastLogonDisplayName ?? null,
         snapshot.host.lastBootAt ?? null,
         snapshot.hardware ? JSON.stringify(snapshot.hardware) : null,
+        snapshot.sessions ? JSON.stringify(snapshot.sessions) : null,
       ],
     );
   }

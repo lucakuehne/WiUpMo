@@ -166,7 +166,7 @@ export function history(item, { resultCode, hresult = 0, occurredAt }) {
 }
 
 /**
- * `pendingRebootSources` und `logons` (Agent ab 0.11.0) gehen nur mit, wenn
+ * `pendingRebootSources`, `logons` und `sessions` (Agent ab 0.11.x) gehen nur mit, wenn
  * angegeben: Der Migrationstest schickt dieselben Snapshots an das alte Image,
  * und das lehnt unbekannte Felder ab.
  */
@@ -178,11 +178,13 @@ export function snapshot({
   pendingReboot = false,
   pendingRebootSources,
   logons,
+  sessions,
   source,
 }) {
   return {
     ...(pendingRebootSources ? { pendingRebootSources } : {}),
     ...(logons ? { logons } : {}),
+    ...(sessions ? { sessions } : {}),
     snapshotId: randomUUID(),
     collectedAt,
     agentVersion: AGENT_VERSION,

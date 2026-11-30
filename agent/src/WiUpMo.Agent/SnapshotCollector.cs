@@ -1,8 +1,10 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using WiUpMo.Agent.Contracts;
+using WiUpMo.Agent.Restart;
 using WiUpMo.Agent.Storage;
 using WiUpMo.Agent.Windows;
 
@@ -60,6 +62,7 @@ public sealed class SnapshotCollector(
         // Unabhaengig von Windows Update: Haengt das, kommt die Hardware trotzdem.
         HardwareInfo? hardwareInfo = hardware.ReadIfDue(collectedAt);
         IReadOnlyList<LogonEntry>? newLogons = logons.ReadIfDue(collectedAt);
+        IReadOnlyList<SessionEntry>? sessions = ReadSessions();
 
         IReadOnlyList<AvailableUpdate>? available = null;
         IReadOnlyList<HistoryEntry> history = [];
@@ -112,7 +115,35 @@ public sealed class SnapshotCollector(
             Diagnostics = diagnostics,
             Hardware = hardwareInfo,
             Logons = newLogons,
+            Sessions = sessions,
         };
+    }
+
+    private bool _sessionsWarned;
+
+    /// <summary>
+    /// Wer gerade angemeldet ist, wie <c>query user</c>. Geht mit jedem Snapshot
+    /// mit: Es ist ein Stand, kein Verlauf. Scheitert die Abfrage, fehlt er —
+    /// gewarnt wird einmal, nicht bei jedem Durchlauf.
+    /// </summary>
+    private IReadOnlyList<SessionEntry>? ReadSessions()
+    {
+        try
+        {
+            IReadOnlyList<SessionEntry> sessions = UserSessions.Describe();
+            _sessionsWarned = false;
+            return sessions;
+        }
+        catch (Win32Exception ex)
+        {
+            if (!_sessionsWarned)
+            {
+                _sessionsWarned = true;
+                logger.LogWarning("Angemeldete Benutzer nicht lesbar: {Fehler}", ex.Message);
+            }
+
+            return null;
+        }
     }
 
     /// <summary>

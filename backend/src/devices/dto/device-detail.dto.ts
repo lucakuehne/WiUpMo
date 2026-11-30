@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { HardwareInfoDto } from '../../agent-api/dto/hardware.dto.js';
-import { AgentDiagnosticsDto } from '../../agent-api/dto/snapshot.dto.js';
+import { AgentDiagnosticsDto, SessionDto } from '../../agent-api/dto/snapshot.dto.js';
 import { DeviceStatus, UpdateEventType, UpdateSource, UpdateState } from '../../database/enums.js';
 
 /** Ein Installationsversuch aus der Historie des Geraets. */
@@ -134,6 +134,16 @@ export class DeviceDetailDto {
 
   /** Wann der Agent sie zuletzt geschickt hat — bei Aenderung und einmal am Tag. */
   hardwareReportedAt: string | null;
+
+  /**
+   * Wer beim letzten Check-in angemeldet war, wie `query user` (Agent ab
+   * 0.11.1); leer heisst niemand, `null` noch nie gemeldet.
+   */
+  @ApiProperty({ type: () => [SessionDto], nullable: true, required: false })
+  sessions: SessionDto[] | null;
+
+  /** Zeitpunkt dieses Stands. */
+  sessionsReportedAt: string | null;
 
   /** Alle aktuellen Zustaende, offene zuerst. */
   updates: DeviceUpdateDto[];

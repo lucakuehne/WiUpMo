@@ -1284,6 +1284,8 @@ onMounted(load);
         <TabsContent value="logons">
           <LogonsTab
             :users="logonUsers"
+            :sessions="device.sessions"
+            :sessions-reported-at="device.sessionsReportedAt"
             :last-logon-user="device.lastLogonUser"
             :last-logon-display-name="device.lastLogonDisplayName"
           />

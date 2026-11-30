@@ -182,8 +182,26 @@ export interface DeviceDetail {
   hardware: HardwareInfo | null;
   /** Wann der Agent sie zuletzt geschickt hat — bei Änderung und einmal am Tag. */
   hardwareReportedAt: string | null;
+  /** Wer beim letzten Check-in angemeldet war (Agent ab 0.11.1); leer heisst niemand, null noch nie gemeldet. */
+  sessions: DeviceSession[] | null;
+  sessionsReportedAt: string | null;
   updates: DeviceUpdate[];
   checkins: DeviceCheckin[];
+}
+
+/** Eine Sitzung mit angemeldetem Benutzer, wie `query user` sie zeigt. */
+export interface DeviceSession {
+  sessionId: number;
+  user: string;
+  sid?: string;
+  /** Konsole oder Remotedesktop; fehlt bei einer getrennten Sitzung ohne Verbindung. */
+  kind?: LogonKind;
+  state: 'active' | 'disconnected' | (string & {});
+  /** Bildschirm gesperrt; fehlt, wenn Windows es nicht sagt. */
+  locked?: boolean;
+  logonAt?: string;
+  /** Letzte Eingabe — daraus der Leerlauf; an der Konsole meist nicht geführt. */
+  lastInputAt?: string;
 }
 
 /** Hardware eines Geräts. Alles optional: Was sich nicht lesen liess, fehlt. */

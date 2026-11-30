@@ -78,6 +78,7 @@ function recordCheckin(snapshots) {
       hasAvailableUpdates: Array.isArray(last.availableUpdates),
       pendingReboot: last.pendingReboot,
       pendingRebootSources: last.pendingRebootSources ?? null,
+      sessions: last.sessions ?? null,
     };
     log(`Check-in von ${last.agentVersion} (${snapshots.length} Snapshot(s))`);
   }

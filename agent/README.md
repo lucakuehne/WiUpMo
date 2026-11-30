@@ -74,6 +74,8 @@ sich nicht mehr". Wer das vermeiden will, archiviert es dort von Hand.
 | `--uninstall --purge` | Zusätzlich das Datenverzeichnis mit Identität, Warteschlange und Protokollen |
 | `--updater` | Ein Updater-Lauf. Wird vom geplanten Task aufgerufen, nicht von Hand. |
 | `--install-probe` | Geht den Installationsweg bis vor Download und Installation: zeigt die angebotenen Updates und ob Windows bereit ist. Installiert nichts. |
+| `--sessions` | Wer gerade angemeldet ist, wie `query user`, als JSON (ab 0.11.1, als Administrator für die SID). |
+| `--logons` | Was der Agent als Anmeldungen der letzten 14 Tage melden würde, als JSON (ab 0.11.1, als Administrator). |
 
 > `--once` greift auf dieselbe Warteschlange zu wie der Dienst. Läuft der
 > Dienst, sind zwei gleichzeitige Durchläufe zwar unschädlich — SQLite
@@ -117,7 +119,7 @@ Ereignissen, und ohne Mindestabstand liefe der Agent mehrfach hintereinander los
    der Quelle des ausstehenden Neustarts (siehe unten)
 5. Ab 0.10.0 höchstens einmal pro Stunde die Hardware lesen (siehe unten); sie
    geht mit, wenn sich etwas geändert hat, und sonst einmal am Tag. Ab 0.11.0
-   alle 15 Minuten die neuen Anmeldungen aus dem Sicherheitsprotokoll
+   alle 15 Minuten die neuen Anmeldungen (ab 0.11.1: Sitzungsanmeldungen), dazu mit jedem Durchlauf, wer gerade angemeldet ist
 6. Snapshot mit `snapshotId` und `collectedAt` (UTC) in die SQLite-Warteschlange
 7. Gesamte Warteschlange per `/checkin/batch` senden
 8. Quittierte Snapshots löschen — auch abgelehnte, die werden durch Wiederholen
@@ -176,29 +178,50 @@ Software-Installation, „Neustart ausstehend“ wäre damit fast immer wahr.
 
 ### Anmeldungen
 
-Ab 0.11.0 liest der Agent die Anmeldungen aus dem Sicherheitsprotokoll
-(Ereignis 4624). Er liest beim Start und dann alle 15 Minuten, jeweils ab der
-zuletzt gelesenen Anmeldung. Diese Stelle steht in der Warteschlange
-(`logons_read_until`). Beim ersten Mal reicht der Blick 90 Tage zurück, soweit
-das Protokoll so weit reicht. Pro Snapshot gehen höchstens 500 Anmeldungen mit,
-der Rest folgt mit den nächsten Durchläufen.
+Ab 0.11.1 meldet der Agent jede neue Sitzung an der Konsole oder per
+Remotedesktop als Anmeldung. Massgeblich ist Ereignis 21 der Sitzungsverwaltung
+(`TerminalServices-LocalSessionManager/Operational`, „Sitzungsanmeldung
+erfolgreich“). Entsperren und das Wiederverbinden einer getrennten Sitzung
+erzeugen es nicht.
 
-Gezählt wird nur, was über den Anmeldebildschirm kam:
+Konto-SID und Art kommen aus dem Ereignis 4624 im Sicherheitsprotokoll, das bis
+zu fünf Minuten vor der Sitzungsanmeldung für dasselbe Konto steht:
 - **Anmeldetypen:** 2 (Konsole), 10 (Remotedesktop) und 11 (Konsole mit
   zwischengespeicherten Anmeldedaten, etwa unterwegs ohne Domänencontroller).
 - **Anmeldeprozess:** `User32`.
 - **Konten:** lokale und Domänenkonten (`S-1-5-21-…`) sowie Entra ID
   (`S-1-12-1-…`).
 
-Was nicht zählt:
-- Entsperren (Typ 7).
-- Dienste, Netzwerkzugriffe und „Ausführen als“.
-- Window Manager (`DWM-n`) und Font Driver Host (`UMFD-n`).
-- Das zweite Ereignis eines Administrators mit Benutzerkontensteuerung: Es
-  entsteht in derselben Sekunde und wird zusammengefasst.
+Eine Sitzung ohne passendes 4624 fällt weg.
 
-Das Lesen läuft mit Zeitlimit (`HangGuard`). Ist das Protokoll nicht lesbar,
-warnt der Agent einmal und versucht es beim nächsten Mal wieder.
+0.11.0 las nur Ereignis 4624. Windows schreibt es aber auch beim Entsperren,
+etwa mit Windows Hello, mit Typ 2 oder 11; es standen deshalb Dutzende
+„Anmeldungen“ am Tag da. Das Backend verwirft, was 0.11.0 meldet. 0.11.1 liest
+mit einer neuen Stelle in der Warteschlange (`session_logons_read_until`)
+noch einmal von vorn und baut den Verlauf neu auf.
+
+Gelesen wird beim Start und dann alle 15 Minuten, jeweils ab der zuletzt
+gelesenen Sitzungsanmeldung. Beim ersten Mal reicht der Blick 90 Tage zurück,
+soweit beide Protokolle so weit reichen. Pro Snapshot gehen höchstens 500
+Anmeldungen mit, der Rest folgt mit den nächsten Durchläufen. Das Lesen läuft
+mit Zeitlimit (`HangGuard`). Ist ein Protokoll nicht lesbar, warnt der Agent
+einmal und versucht es beim nächsten Mal wieder.
+
+### Angemeldete Benutzer
+
+Ab 0.11.1 geht mit jedem Snapshot mit, wer gerade angemeldet ist, wie bei
+`query user`: Sitzung, Konto mit SID, Konsole oder Remotedesktop, aktiv oder
+getrennt, gesperrt, Anmeldezeit und letzte Eingabe. Die Angaben kommen aus
+`WTSEnumerateSessions` und `WTSSessionInfoEx`, die SID aus dem Anmeldetoken
+der Sitzung. Eine letzte Eingabe führt Windows nur für Remotedesktop-Sitzungen;
+an der Konsole bleibt der Leerlauf deshalb leer, wie bei `query user`.
+
+Zum Nachsehen von Hand, als Administrator:
+
+```powershell
+.\wiupmo-agent.exe --sessions   # wer gerade angemeldet ist
+.\wiupmo-agent.exe --logons     # was als Anmeldung der letzten 14 Tage gemeldet würde
+```
 
 ## Konfiguration
 
@@ -325,7 +348,7 @@ Hilft beides nicht, die Windows-Update-Komponenten zurücksetzen.
 | `Windows/HostInspector.cs` | Stammdaten und Neustart-Status mit Quellen |
 | `Windows/HardwareInspector.cs` | Hardware über WMI und Registry |
 | `HardwareReporter.cs` | Wann die Hardware mitgeht: bei Änderung und einmal am Tag |
-| `Windows/LogonReader.cs` | Anmeldungen aus dem Sicherheitsprotokoll (Ereignis 4624) |
+| `Windows/LogonReader.cs` | Anmeldungen: Sitzungsanmeldung (Ereignis 21) mit SID und Art aus Ereignis 4624 |
 | `LogonReporter.cs` | Wann Anmeldungen gelesen werden und ab wo |
 | `Backend/BackendClient.cs` | HTTP gegen `/api/agent/v1/...` |
 | `Contracts/` | Gegenstücke zu den Backend-DTOs, gemeinsame JSON-Einstellungen |
@@ -482,7 +505,8 @@ ein Test-Backend (`e2e/fake-backend.mjs`) durch:
 | Windows Update nicht lesbar | mit `SimulateWindowsUpdateFailure`: Check-in kommt ohne `availableUpdates` an, Warnung im Protokoll, kein Snapshot verworfen |
 | Hardware | nach der Neuinstallation mit dem ersten Check-in: Prozessor, Arbeitsspeicher, Laufwerke |
 | Neustart-Quellen | gemeldet, nur bekannte Werte, „Neustart ausstehend“ passt dazu |
-| Anmeldungen | Sicherheitsprotokoll lesbar; gibt es interaktive Anmeldungen, kommen sie, nur echte Konten |
+| Anmeldungen | Protokolle lesbar; nie mehr als Sitzungsanmeldungen mit passendem 4624, nur echte Konten |
+| Angemeldete Benutzer | Liste kommt mit, nur bekannte Zustände |
 | Suchprozess | `--wu-search --offline` echt auf dem Runner: Antwort als JSON, mit Liste oder mit Fehlermeldung |
 
 Die Protokolle von Agent und Updater, `sc qc`, die Task-Definition und der

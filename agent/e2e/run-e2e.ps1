@@ -115,23 +115,42 @@ function Wait-Until([string]$What, [int]$Seconds, [scriptblock]$Check) {
 
 function Get-State { Invoke-RestMethod "$Backend/control/state" }
 
-# Was der Agent als Anmeldung zaehlen muesste: dieselbe Abfrage wie im Agent,
-# dieselben Filter (Anmeldebildschirm, echte Konten), ohne das Zusammenfassen
-# der doppelten Ereignisse bei Administratoren.
-function Get-InteractiveLogonCount {
-  $since = (Get-Date).ToUniversalTime().AddDays(-90).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'")
-  $query = "*[System[EventID=4624 and TimeCreated[@SystemTime>='$since']]] and " +
-           "*[EventData[Data[@Name='LogonType']='2' or Data[@Name='LogonType']='10' or Data[@Name='LogonType']='11']]"
+function Get-Events([string]$Log, [string]$Query) {
   try {
-    $events = @(Get-WinEvent -LogName Security -FilterXPath $query -ErrorAction Stop)
+    @(Get-WinEvent -LogName $Log -FilterXPath $Query -ErrorAction Stop)
   } catch [System.Exception] {
-    if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return 0 }
+    if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return @() }
     throw
   }
-  @($events | Where-Object {
-    $data = @{}
-    foreach ($node in ([xml]$_.ToXml()).Event.EventData.Data) { $data[$node.Name] = $node.'#text' }
-    "$($data.LogonProcessName)".Trim() -eq 'User32' -and "$($data.TargetUserSid)" -match '^S-1-(5-21|12-1)-'
+}
+
+# Was der Agent als Anmeldung zaehlen muesste, nach derselben Regel: eine
+# Sitzungsanmeldung (Ereignis 21 der Sitzungsverwaltung) mit einem 4624 fuer
+# dasselbe Konto bis zu fuenf Minuten davor — ueber den Anmeldebildschirm, von
+# einem echten Konto. Entsperren erzeugt kein Ereignis 21 und zaehlt nicht.
+function Get-InteractiveLogonCount {
+  $since = (Get-Date).ToUniversalTime().AddDays(-90).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'")
+  $sessions = Get-Events 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational' `
+    "*[System[EventID=21 and TimeCreated[@SystemTime>='$since']]]"
+  if ($sessions.Count -eq 0) { return 0 }
+
+  $credentials = @(Get-Events 'Security' (
+      "*[System[EventID=4624 and TimeCreated[@SystemTime>='$since']]] and " +
+      "*[EventData[Data[@Name='LogonType']='2' or Data[@Name='LogonType']='10' or Data[@Name='LogonType']='11']]") |
+    ForEach-Object {
+      $data = @{}
+      foreach ($node in ([xml]$_.ToXml()).Event.EventData.Data) { $data[$node.Name] = $node.'#text' }
+      if ("$($data.LogonProcessName)".Trim() -eq 'User32' -and "$($data.TargetUserSid)" -match '^S-1-(5-21|12-1)-') {
+        [pscustomobject]@{ At = $_.TimeCreated; User = "$($data.TargetDomainName)\$($data.TargetUserName)" }
+      }
+    })
+
+  @($sessions | Where-Object {
+    $at = $_.TimeCreated
+    $user = "$((([xml]$_.ToXml()).Event.UserData.EventXML.User))".Trim()
+    @($credentials | Where-Object {
+      $_.User -eq $user -and $_.At -ge $at.AddMinutes(-5) -and $_.At -le $at.AddSeconds(10)
+    }).Count -gt 0
   }).Count
 }
 
@@ -343,19 +362,25 @@ try {
   Assert-That ($last.pendingReboot -eq ($sources.Count -gt 0)) 'Neustart ausstehend passt zu den Quellen'
   Assert-That (@($sources | Where-Object { $_ -notin 'windowsUpdate', 'componentServicing' }).Count -eq 0) 'Nur bekannte Quellen'
 
-  # Ab 0.11.0: Anmeldungen aus dem Sicherheitsprotokoll. Der Runner hat
-  # nicht unbedingt welche; gibt es welche, muessen sie kommen.
+  # Ab 0.11.1: wer gerade angemeldet ist, mit jedem Snapshot - auf dem Runner
+  # womoeglich niemand, die Liste kommt trotzdem.
+  Assert-That ($null -ne $last.sessions) "Sitzungen gemeldet: $(@($last.sessions).Count)"
+  Assert-That (@($last.sessions | Where-Object { $_.state -notin 'active', 'disconnected' }).Count -eq 0) 'Nur bekannte Zustaende'
+
+  # Ab 0.11.1: Anmeldungen = Sitzungsanmeldungen mit passendem 4624. Der
+  # Runner hat nicht unbedingt welche; gibt es welche, muessen sie kommen, und
+  # mehr als es gibt, darf es nie sein - das waere das Entsperren aus 0.11.0.
   $expectedLogons = Get-InteractiveLogonCount
-  Write-Host "   info  Interaktive Anmeldungen im Sicherheitsprotokoll: $expectedLogons"
+  Write-Host "   info  Sitzungsanmeldungen mit passendem 4624: $expectedLogons"
   if ($expectedLogons -gt 0) {
     Wait-Until 'Anmeldungen gemeldet' 120 { @((Get-State).logons).Count -gt 0 } | Out-Null
-    $logons = @((Get-State).logons)
-    # Die Neuinstallation ohne Datenverzeichnis liest das Protokoll von vorn und
-    # meldet dieselben Anmeldungen noch einmal; das Backend verwirft die Doppel.
-    $distinct = @($logons | Group-Object { "$($_.sid)|$($_.at)" }).Count
-    Assert-That ($distinct -le $expectedLogons) "Nicht mehr als im Protokoll: $distinct von $expectedLogons"
-    Assert-That (@($logons | Where-Object { $_.kind -notin 'console', 'remote', 'cached' -or $_.sid -notmatch '^S-1-(5-21|12-1)-' }).Count -eq 0) 'Nur echte Konten, bekannte Arten'
   }
+  $logons = @((Get-State).logons)
+  # Die Neuinstallation ohne Datenverzeichnis liest die Protokolle von vorn und
+  # meldet dieselben Anmeldungen noch einmal; das Backend verwirft die Doppel.
+  $distinct = @($logons | Group-Object { "$($_.sid)|$($_.at)" }).Count
+  Assert-That ($distinct -le $expectedLogons) "Nicht mehr als Sitzungsanmeldungen: $distinct von $expectedLogons"
+  Assert-That (@($logons | Where-Object { $_.kind -notin 'console', 'remote', 'cached' -or $_.sid -notmatch '^S-1-(5-21|12-1)-' }).Count -eq 0) 'Nur echte Konten, bekannte Arten'
   # Die Warnung stuende erst im naechsten Check-in; im Protokoll steht sie sofort.
   $agentLogNow = Get-ChildItem (Join-Path $Data 'logs') -Filter 'agent-*.log' | Get-Content -Raw
   Assert-That ($agentLogNow -notmatch 'Anmeldungen nicht lesbar') 'Sicherheitsprotokoll lesbar'

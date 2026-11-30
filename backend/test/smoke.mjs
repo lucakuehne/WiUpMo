@@ -1234,8 +1234,18 @@ await step('Anmeldungen: je Konto mit Verlauf, doppelt Gemeldetes einmal, Unvoll
   assert.deepEqual(await api.get(`/api/devices/${logonDevice.deviceId}/logons`), []);
 
   await checkin(agent, logonDevice.token, snapshot({ hostInfo: logonHost, collectedAt: minutesAgo(10), logons }));
-  // Ein neu installierter Agent liest das Protokoll noch einmal von vorn.
-  await checkin(agent, logonDevice.token, snapshot({ hostInfo: logonHost, collectedAt: minutesAgo(5), logons: logons.slice(1) }));
+  // Ein neu installierter Agent liest das Protokoll noch einmal von vorn. Dazu,
+  // fuer ui-smoke, wer gerade angemeldet ist.
+  await checkin(
+    agent,
+    logonDevice.token,
+    snapshot({
+      hostInfo: logonHost,
+      collectedAt: minutesAgo(5),
+      logons: logons.slice(1),
+      sessions: [{ sessionId: 1, ...lena, kind: 'console', state: 'active', locked: true, logonAt: logons[3].at }],
+    }),
+  );
 
   const users = await api.get(`/api/devices/${logonDevice.deviceId}/logons`);
   assert.deepEqual(
@@ -1245,10 +1255,47 @@ await step('Anmeldungen: je Konto mit Verlauf, doppelt Gemeldetes einmal, Unvoll
   assert.deepEqual(users[0].history.map((h) => h.kind), ['cached', 'console', 'console'], 'neueste zuerst');
   assert.equal(new Date(users[0].lastLogonAt).getTime(), new Date(logons[3].at).getTime());
 
+  // 0.11.0 zaehlte das Entsperren mit: Was ein solcher Agent schickt, faellt weg.
+  await checkin(agent, logonDevice.token, {
+    ...snapshot({ hostInfo: logonHost, collectedAt: minutesAgo(4), logons: [{ ...lena, kind: 'console', at: minutesAgo(4) }] }),
+    agentVersion: '0.11.0',
+  });
+  assert.equal((await api.get(`/api/devices/${logonDevice.deviceId}/logons`))[0].logons, 3, 'Anmeldung von 0.11.0 verworfen');
+
   const later = () => snapshot({ hostInfo: logonHost, collectedAt: minutesAgo(1) });
   await checkin(agent, logonDevice.token, { ...later(), logons: [{ user: lena.user, kind: 'console', at: minutesAgo(1) }] }, 400);
   await checkin(agent, logonDevice.token, { ...later(), logons: [{ ...lena, kind: 'console', at: 'gestern' }] }, 400);
   await api.request('GET', '/api/devices/00000000-0000-4000-8000-000000000000/logons', { expect: 404 });
+});
+
+await step('Angemeldete Benutzer: Stand vom letzten Check-in, ohne Angabe bleibt er', async () => {
+  const sessHost = host(`SESS-${RUN}`);
+  const sessDevice = await enroll(agent, enrollmentToken, sessHost);
+  await checkin(agent, sessDevice.token, snapshot({ hostInfo: sessHost, collectedAt: minutesAgo(10) }));
+  let detail = await api.get(`/api/devices/${sessDevice.deviceId}`);
+  assert.deepEqual([detail.sessions, detail.sessionsReportedAt], [null, null], 'vor 0.11.1: nie gemeldet');
+
+  const sessions = [
+    { sessionId: 1, user: 'TEST\\lena', sid: 'S-1-5-21-1000-2000-3000-1104', kind: 'console', state: 'active', locked: true, logonAt: minutesAgo(240) },
+    { sessionId: 3, user: 'TEST\\admin.kurt', sid: 'S-1-5-21-1000-2000-3000-1500', kind: 'remote', state: 'active', locked: false, logonAt: minutesAgo(60), lastInputAt: minutesAgo(25) },
+    { sessionId: 4, user: 'TEST\\max', state: 'disconnected', logonAt: minutesAgo(600) },
+  ];
+  const reported = snapshot({ hostInfo: sessHost, collectedAt: minutesAgo(5), sessions });
+  await checkin(agent, sessDevice.token, reported);
+  detail = await api.get(`/api/devices/${sessDevice.deviceId}`);
+  assert.deepEqual(
+    detail.sessions.map((s) => [s.sessionId, s.user, s.kind ?? null, s.state, s.locked ?? null]),
+    [[1, 'TEST\\lena', 'console', 'active', true], [3, 'TEST\\admin.kurt', 'remote', 'active', false], [4, 'TEST\\max', null, 'disconnected', null]],
+  );
+  assert.equal(new Date(detail.sessionsReportedAt).getTime(), new Date(reported.collectedAt).getTime());
+
+  // Ohne Angabe bleibt der Stand; eine leere Liste heisst: niemand angemeldet.
+  await checkin(agent, sessDevice.token, snapshot({ hostInfo: sessHost, collectedAt: minutesAgo(3) }));
+  assert.equal((await api.get(`/api/devices/${sessDevice.deviceId}`)).sessions.length, 3);
+  await checkin(agent, sessDevice.token, snapshot({ hostInfo: sessHost, collectedAt: minutesAgo(2), sessions: [] }));
+  assert.deepEqual((await api.get(`/api/devices/${sessDevice.deviceId}`)).sessions, []);
+
+  await checkin(agent, sessDevice.token, { ...snapshot({ hostInfo: sessHost, collectedAt: minutesAgo(1) }), sessions: [{ sessionId: 1, user: 'x' }] }, 400);
 });
 
 // --- Neustart nach einer Installation ---------------------------------------------

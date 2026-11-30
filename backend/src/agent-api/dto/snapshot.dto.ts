@@ -392,6 +392,56 @@ export class SnapshotDto {
   @ArrayMaxSize(500)
   @IsOptional()
   logons?: LogonDto[];
+
+  /**
+   * Wer gerade angemeldet ist, wie `query user` — ab Agent 0.11.1 mit jedem
+   * Snapshot, leer heisst niemand. Fehlt die Liste, bleibt der letzte Stand.
+   */
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SessionDto)
+  @ArrayMaxSize(100)
+  @IsOptional()
+  sessions?: SessionDto[];
+}
+
+/** Eine Sitzung mit angemeldetem Benutzer. */
+export class SessionDto {
+  @IsInt()
+  @Min(0)
+  sessionId: number;
+
+  @IsString()
+  @MaxLength(256)
+  user: string;
+
+  @IsString()
+  @MaxLength(184)
+  @IsOptional()
+  sid?: string;
+
+  /** `console` oder `remote`; fehlt bei einer getrennten Sitzung ohne Verbindung. */
+  @IsString()
+  @MaxLength(32)
+  @IsOptional()
+  kind?: string;
+
+  /** `active` oder `disconnected`. */
+  @IsString()
+  @MaxLength(32)
+  state: string;
+
+  @IsBoolean()
+  @IsOptional()
+  locked?: boolean;
+
+  @IsISO8601()
+  @IsOptional()
+  logonAt?: string;
+
+  @IsISO8601()
+  @IsOptional()
+  lastInputAt?: string;
 }
 
 /** Eine Anmeldung am Geraet, aus dem Sicherheitsprotokoll (Ereignis 4624). */

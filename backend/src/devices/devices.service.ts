@@ -359,7 +359,7 @@ export class DevicesService {
       `SELECT id, hostname, ad_dn, ad_ou, ad_object_guid, os_name, os_version, os_build,
               status, agent_version, enrolled_at, last_seen_at, archived_at, archived_reason,
               last_logon_user, last_logon_display_name, last_boot_at, agent_diagnostics,
-              hardware, hardware_reported_at
+              hardware, hardware_reported_at, sessions, sessions_reported_at
          FROM devices WHERE id = $1`,
       [id],
     );
@@ -395,6 +395,8 @@ export class DevicesService {
       agentDiagnostics: (device.agent_diagnostics as DeviceDetailDto['agentDiagnostics']) ?? null,
       hardware: (device.hardware as DeviceDetailDto['hardware']) ?? null,
       hardwareReportedAt: toIso(device.hardware_reported_at),
+      sessions: (device.sessions as DeviceDetailDto['sessions']) ?? null,
+      sessionsReportedAt: toIso(device.sessions_reported_at),
       updates,
       checkins,
     };

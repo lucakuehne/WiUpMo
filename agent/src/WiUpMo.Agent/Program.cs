@@ -5,10 +5,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Serilog;
 using Serilog.Events;
 using WiUpMo.Agent;
 using WiUpMo.Agent.Backend;
+using WiUpMo.Agent.Contracts;
 using WiUpMo.Agent.Install;
 using WiUpMo.Agent.Installation;
 using WiUpMo.Agent.Restart;
@@ -72,6 +74,21 @@ internal static class Program
         if (HasFlag(args, UpdateSearchProcess.Flag))
         {
             return UpdateSearchProcess.Run(args);
+        }
+
+        // Zum Nachsehen von Hand, als Administrator: was der Agent als
+        // angemeldete Benutzer bzw. als Anmeldungen meldet. JSON auf die Konsole.
+        if (HasFlag(args, "--sessions"))
+        {
+            return PrintDiagnostic(() => UserSessions.Describe());
+        }
+
+        if (HasFlag(args, "--logons"))
+        {
+            return PrintDiagnostic(() =>
+                new LogonReader(NullLogger<LogonReader>.Instance).ReadSince(DateTimeOffset.UtcNow.AddDays(-14), int.MaxValue)?.Logons
+                ?? throw new InvalidOperationException(
+                    "Die Protokolle liessen sich nicht lesen - als Administrator ausfuehren."));
         }
 
         AgentOptions options = LoadOptions(args);
@@ -373,6 +390,23 @@ internal static class Program
 
     private static bool HasFlag(string[] args, string flag) =>
         args.Contains(flag, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Schreibt das Ergebnis als JSON; 0 bei Erfolg, 1 mit Meldung, wenn es scheitert.</summary>
+    private static int PrintDiagnostic<T>(Func<T> read)
+    {
+        try
+        {
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(
+                read(), new System.Text.Json.JsonSerializerOptions(AgentJson.Options) { WriteIndented = true }));
+            return 0;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException
+                                      or System.Diagnostics.Eventing.Reader.EventLogException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+    }
 
     private static AgentOptions LoadOptions(string[] args)
     {
