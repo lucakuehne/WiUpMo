@@ -21,7 +21,6 @@ import { SettingsService } from '../settings/settings.service.js';
 import {
   CreateInstallJobsDto,
   CreateInstallJobsResultDto,
-  DEFAULT_SPREAD_MINUTES,
   InstallationCancelResultDto,
   InstallationListDto,
   InstallationStatesDto,
@@ -64,6 +63,22 @@ function scopeCondition(scope: string, ids: string, classes: string): string {
             ELSE ${classificationSql('u')} = ANY(${classes}::text[])
           END`;
 }
+
+/**
+ * Erledigt, aber noch nicht abgeschlossen: Ein installiertes Update verlangt
+ * einen Neustart, und das Geraet hat seit Beginn der Installation nicht neu
+ * gestartet. Als Bedingung ueber `update_install_jobs j` und `devices d`.
+ * Ohne gemeldeten Systemstart (Agent vor 0.8.0) gilt der Neustart als offen.
+ */
+const AWAITING_REBOOT = `(
+  j.state = 'done'
+  AND jsonb_typeof(j.result) = 'array'
+  AND EXISTS (
+    SELECT 1 FROM jsonb_array_elements(j.result) AS x(item)
+     WHERE coalesce((x.item->>'rebootRequired')::boolean, false)
+  )
+  AND (d.last_boot_at IS NULL OR d.last_boot_at <= coalesce(j.started_at, j.completed_at))
+)`;
 
 @Injectable()
 export class InstallJobsService {
@@ -129,11 +144,11 @@ export class InstallJobsService {
       else eligible.push(device.id);
     }
 
-    const { expiryDays } = await this.settings.getInstall();
+    const { expiryDays, spreadMinutes: defaultSpread } = await this.settings.getInstall();
     const requested = dto.notBefore ? new Date(dto.notBefore).getTime() : Date.now();
     const start = Math.max(requested, Date.now());
     // Bei einem einzelnen Geraet gibt es nichts zu entzerren.
-    const spreadMinutes = eligible.length > 1 ? (dto.spreadMinutes ?? DEFAULT_SPREAD_MINUTES) : 0;
+    const spreadMinutes = eligible.length > 1 ? (dto.spreadMinutes ?? defaultSpread) : 0;
     const notBefore = eligible.map((): string =>
       new Date(start + Math.floor(Math.random() * spreadMinutes * 60_000)).toISOString(),
     );
@@ -241,7 +256,9 @@ export class InstallJobsService {
               cardinality(j.update_ids) AS selected_count, j.classifications, j.state, j.not_before,
               j.expires_at, j.created_by, j.created_at, j.delivered_at, j.started_at, j.completed_at,
               j.result, j.error, coalesce(i.restart_after, false) AS restart_after, j.restart_skipped,
-              rj.request_id AS restart_request_id, rj.state AS restart_state
+              rj.request_id AS restart_request_id, rj.state AS restart_state,
+              d.last_logon_user, d.last_logon_display_name,
+              ${AWAITING_REBOOT} AS awaiting_reboot
          FROM update_install_jobs j
          JOIN devices d ON d.id = j.device_id
          LEFT JOIN update_installations i ON i.id = j.installation_id
@@ -264,6 +281,9 @@ export class InstallJobsService {
       selectedCount: Number(row.selected_count),
       classifications: (row.classifications as UpdateClassification[] | null) ?? [],
       state: row.state as InstallJobState,
+      phase: row.awaiting_reboot ? 'awaitingReboot' : (row.state as InstallJobState),
+      lastLogonUser: (row.last_logon_user as string | null) ?? null,
+      lastLogonDisplayName: (row.last_logon_display_name as string | null) ?? null,
       notBefore: iso(row.not_before) ?? '',
       expiresAt: iso(row.expires_at) ?? '',
       createdBy: row.created_by as string,
@@ -359,10 +379,12 @@ export class InstallJobsService {
               coalesce(sum(r.installed), 0)::int AS installed_updates,
               coalesce(sum(r.failed), 0)::int AS failed_updates,
               count(j.id) FILTER (WHERE r.reboot)::int AS reboot_devices,
+              count(j.id) FILTER (WHERE ${AWAITING_REBOOT})::int AS awaiting_reboot,
               max(j.completed_at) AS last_completed_at, i.restart_after,
               (SELECT rr.id FROM restart_requests rr WHERE rr.installation_id = i.id) AS restart_request_id
          FROM update_installations i
          LEFT JOIN update_install_jobs j ON j.installation_id = i.id
+         LEFT JOIN devices d ON d.id = j.device_id
          LEFT JOIN LATERAL (
            SELECT count(*) FILTER (WHERE e.offered AND e.ok) AS installed,
                   count(*) FILTER (WHERE e.offered AND NOT e.ok) AS failed,
@@ -399,9 +421,14 @@ export class InstallJobsService {
         createdBy: row.created_by as string,
         createdAt: iso(row.created_at) ?? '',
         devices: Number(row.devices),
-        states: Object.fromEntries(
-          states.map((state) => [state, Number(row[`state_${state}`])]),
-        ) as unknown as InstallationStatesDto,
+        // Wer auf den Neustart wartet, zaehlt dort und nicht bei den erledigten.
+        states: {
+          ...(Object.fromEntries(
+            states.map((state) => [state, Number(row[`state_${state}`])]),
+          ) as unknown as InstallationStatesDto),
+          done: Number(row.state_done) - Number(row.awaiting_reboot),
+          awaitingReboot: Number(row.awaiting_reboot),
+        },
         installedUpdates: Number(row.installed_updates),
         failedUpdates: Number(row.failed_updates),
         rebootDevices: Number(row.reboot_devices),

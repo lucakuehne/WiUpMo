@@ -20,12 +20,9 @@ import {
 import { UpdateClassification } from '../../common/update-classification.js';
 import { InstallJobScope, InstallJobState, RestartJobState } from '../../database/enums.js';
 import type { RestartSkipReason } from '../../restart-jobs/restart-jobs.service.js';
+import { MAX_SPREAD_MINUTES } from '../../settings/settings.types.js';
 
-/** Obergrenze fuer die Streuung der Startzeiten. Vier Stunden, mehr ist ein anderer Tag. */
-export const MAX_SPREAD_MINUTES = 240;
-
-/** Vorgabe der Streuung, wenn beim Anlegen nichts angegeben ist. */
-export const DEFAULT_SPREAD_MINUTES = 15;
+export { MAX_SPREAD_MINUTES };
 
 // --- Oberflaeche ----------------------------------------------------------------
 
@@ -60,7 +57,7 @@ export class CreateInstallJobsDto {
 
   /**
    * Zufaellige Verzoegerung je Geraet, in Minuten — nur bei mehreren
-   * Geraeten. Ohne Angabe 15.
+   * Geraeten. Ohne Angabe die Vorgabe aus den Einstellungen.
    */
   @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
   @IsInt()
@@ -176,6 +173,18 @@ export class InstallJobViewDto {
   classifications: UpdateClassification[];
 
   state: InstallJobState;
+
+  /**
+   * Der Zustand, wie ihn die Oberflaeche zeigt: wie `state`, nur dass ein
+   * erledigter Auftrag `awaitingReboot` ist, solange ein installiertes Update
+   * noch den Neustart verlangt.
+   */
+  @ApiProperty({ enum: [...Object.values(InstallJobState), 'awaitingReboot'] })
+  phase: InstallJobState | 'awaitingReboot';
+
+  /** Zuletzt angemeldet am Geraet, wie in der Geraeteliste. */
+  lastLogonUser: string | null;
+  lastLogonDisplayName: string | null;
   notBefore: string;
   expiresAt: string;
   createdBy: string;
@@ -220,6 +229,8 @@ export class InstallationStatesDto {
   pending: number;
   delivered: number;
   running: number;
+  /** Erledigt, ein Update verlangt aber noch den Neustart; nicht bei `done` mitgezaehlt. */
+  awaitingReboot: number;
   done: number;
   failed: number;
   expired: number;

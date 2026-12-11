@@ -117,12 +117,22 @@ const staleDaysText = ref<string | number>('');
 
 /** Letzter Neustart länger her als so viele Tage. Geräte ohne bekannten Neustart fallen heraus. */
 const notRebootedDaysText = ref<string | number>('');
+
+/** Anzahl offener Updates von … bis …; leer heisst ohne Grenze, „bis 0“ findet Geräte ohne offenes Update. */
+const openMinText = ref<string | number>('');
+const openMaxText = ref<string | number>('');
 const hasOpenSecurity = ref(false);
 
 /** „Neustart ausstehend“, ab Agent 0.11.0 mit der Quelle. */
 function rebootTitle(sources: string[] | null): string {
   const label = pendingRebootSourcesLabel(sources);
   return label ? `Neustart ausstehend: ${label}` : 'Neustart ausstehend';
+}
+
+function countOf(input: string | number): number | undefined {
+  const text = String(input).trim();
+  const value = Number(text);
+  return text !== '' && Number.isInteger(value) && value >= 0 && value <= 10000 ? value : undefined;
 }
 
 function daysOf(input: string | number): number | undefined {
@@ -246,6 +256,8 @@ function filterParams(): Record<string, unknown> {
     updateSource: updateSources.value,
     staleDays: daysOf(staleDaysText.value),
     notRebootedDays: daysOf(notRebootedDaysText.value),
+    openUpdatesMin: countOf(openMinText.value),
+    openUpdatesMax: countOf(openMaxText.value),
     hasOpenSecurity: hasOpenSecurity.value || undefined,
     // Hier bewusst `??` statt `||`: `false` ist ein Filter, kein leerer Wert.
     pendingReboot: pendingReboot.value ?? undefined,
@@ -277,6 +289,8 @@ function readQuery(): void {
   agentVersions.value = list('agentVersion');
   staleDaysText.value = daysOf(text('staleDays')) !== undefined ? text('staleDays') : '';
   notRebootedDaysText.value = daysOf(text('notRebootedDays')) !== undefined ? text('notRebootedDays') : '';
+  openMinText.value = countOf(text('openUpdatesMin')) !== undefined ? text('openUpdatesMin') : '';
+  openMaxText.value = countOf(text('openUpdatesMax')) !== undefined ? text('openUpdatesMax') : '';
   hasOpenSecurity.value = text('hasOpenSecurity') === '1';
   pendingReboot.value = flag('pendingReboot');
   hasAgent.value = flag('hasAgent');
@@ -291,6 +305,8 @@ function writeQuery(): void {
   const flag = (value: boolean | null): string | undefined => (value === null ? undefined : value ? '1' : '0');
   const staleDays = daysOf(staleDaysText.value);
   const notRebootedDays = daysOf(notRebootedDaysText.value);
+  const openMin = countOf(openMinText.value);
+  const openMax = countOf(openMaxText.value);
 
   void router.replace({
     query: {
@@ -301,6 +317,8 @@ function writeQuery(): void {
       agentVersion: agentVersions.value.length ? agentVersions.value : undefined,
       staleDays: staleDays !== undefined ? String(staleDays) : undefined,
       notRebootedDays: notRebootedDays !== undefined ? String(notRebootedDays) : undefined,
+      openUpdatesMin: openMin !== undefined ? String(openMin) : undefined,
+      openUpdatesMax: openMax !== undefined ? String(openMax) : undefined,
       hasOpenSecurity: hasOpenSecurity.value ? '1' : undefined,
       pendingReboot: flag(pendingReboot.value),
       hasAgent: flag(hasAgent.value),
@@ -521,6 +539,8 @@ function resetFilters(): void {
   updateSources.value = [];
   staleDaysText.value = '';
   notRebootedDaysText.value = '';
+  openMinText.value = '';
+  openMaxText.value = '';
   hasOpenSecurity.value = false;
   pendingReboot.value = null;
   hasAgent.value = null;
@@ -637,6 +657,32 @@ onMounted(() => {
           @input="onDaysInput"
         />
         <span class="text-muted-foreground">Tagen</span>
+      </label>
+
+      <label
+        class="border-input flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-sm"
+        title="Anzahl offener Updates; leer heisst ohne Grenze. „bis 0“ findet Geräte, bei denen nichts offen ist."
+      >
+        <span class="text-muted-foreground whitespace-nowrap">Offene Updates</span>
+        <input
+          v-model="openMinText"
+          type="number"
+          min="0"
+          placeholder="–"
+          aria-label="Offene Updates mindestens"
+          class="tabular w-10 bg-transparent text-right outline-none"
+          @input="onDaysInput"
+        />
+        <span class="text-muted-foreground">bis</span>
+        <input
+          v-model="openMaxText"
+          type="number"
+          min="0"
+          placeholder="–"
+          aria-label="Offene Updates höchstens"
+          class="tabular w-10 bg-transparent text-right outline-none"
+          @input="onDaysInput"
+        />
       </label>
 
       <Button

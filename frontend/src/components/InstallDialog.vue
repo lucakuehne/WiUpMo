@@ -140,6 +140,14 @@ watch(
     preview.value = previewResult.status === 'fulfilled' ? previewResult.value.classifications : null;
     expiryDays.value = settings.status === 'fulfilled' ? settings.value.install.expiryDays : null;
 
+    // Vorgewählt ist nur, wofür auch etwas offen ist. Ohne Vorschau bleiben alle.
+    if (preview.value) {
+      types.value = new Set(preview.value.filter((row) => row.updates > 0).map((row) => row.classification));
+    }
+    if (settings.status === 'fulfilled' && typeof settings.value.install.spreadMinutes === 'number') {
+      spreadMinutes.value = settings.value.install.spreadMinutes;
+    }
+
     if (settings.status === 'fulfilled') {
       const { deferralMinutes, nextMorningHour, maxDeferrals, deadlineHours, countdownMinutes } =
         settings.value.restart;

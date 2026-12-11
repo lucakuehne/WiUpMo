@@ -35,6 +35,53 @@ export function isOfflineUpdateWarning(message: string, at: number, transmission
   );
 }
 
+/**
+ * Meldungen, die der Agent als Warnung schreibt, die aber nichts Falsches
+ * sagen: Ein eingeleiteter Neustart ist genau das, was angefordert war.
+ */
+const NOT_A_PROBLEM = ['Neustart eingeleitet'];
+
+/**
+ * Folgen einer Zeit ohne Verbindung: Der Agent verwirft nach langer Offline-
+ * Zeit alte Snapshots, und ein Ergebnis, das sich nicht melden liess, schickt
+ * er mit dem naechsten Durchlauf selbst noch einmal.
+ */
+const OFFLINE_CONSEQUENCES = [
+  'aus der Warteschlange verworfen',
+  'liess sich nicht melden, der naechste Durchlauf versucht es erneut',
+];
+
+/**
+ * Wie eine Meldung aus dem Agent-Protokoll zaehlt:
+ * - `ignore`: gar nicht — gescheiterte Uebermittlung (der Check-in, der sie
+ *   bringt, ist angekommen) oder keine Stoerung, etwa "Neustart eingeleitet";
+ * - `offline`: entstand ohne Verbindung, siehe {@link isOfflineUpdateWarning};
+ * - `resolved`: die Update-Suche scheiterte, eine spaetere gelang;
+ * - `problem`: eine Stoerung.
+ */
+export type LogCategory = 'ignore' | 'offline' | 'resolved' | 'problem';
+
+/**
+ * `lastUpdateScanAt`: wann das Geraet zuletzt Update-Daten geliefert hat, in
+ * Millisekunden; null, wenn nie.
+ */
+export function classifyLog(
+  message: string,
+  at: number,
+  transmissionFailures: number[],
+  lastUpdateScanAt: number | null,
+): LogCategory {
+  if (message.startsWith(TRANSMISSION_FAILURE) || NOT_A_PROBLEM.some((text) => message.startsWith(text))) {
+    return 'ignore';
+  }
+  if (OFFLINE_CONSEQUENCES.some((text) => message.includes(text))) return 'offline';
+  if (isOfflineUpdateWarning(message, at, transmissionFailures)) return 'offline';
+  if (message.startsWith(UPDATE_STATE_UNREADABLE) && lastUpdateScanAt !== null && lastUpdateScanAt > at) {
+    return 'resolved';
+  }
+  return 'problem';
+}
+
 const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const CODE_OR_NUMBER = /0x[0-9a-f]+|\d+(?:[.,:]\d+)*/gi;
 

@@ -210,7 +210,7 @@ const thresholds = reactive<ThresholdSettings>({
   pendingRebootDays: 7,
 });
 const retention = reactive<RetentionSettings>({ eventDays: 90, checkinDays: 90 });
-const install = reactive<InstallSettings>({ expiryDays: 14 });
+const install = reactive<InstallSettings>({ expiryDays: 14, spreadMinutes: 15 });
 const restart = reactive<RestartSettings>({
   deferralMinutes: [60, 240],
   nextMorningHour: 8,
@@ -1314,11 +1314,12 @@ onMounted(load);
               <CardTitle>Installationsaufträge</CardTitle>
               <CardDescription>
                 Wie lange ein Auftrag zum Installieren offener Updates auf das Gerät wartet. Wer im
-                Urlaub ist, holt ihn nach der Rückkehr noch ab — danach verfällt er.
+                Urlaub ist, holt ihn nach der Rückkehr noch ab — danach verfällt er. Dazu die
+                Vorgabe, über wie viele Minuten sich der Start mehrerer Geräte verteilt.
               </CardDescription>
             </CardHeader>
 
-            <CardContent>
+            <CardContent class="space-y-4">
               <div class="space-y-1.5">
                 <Label for="install-expiry">Tage ab dem geplanten Zeitpunkt</Label>
                 <Input
@@ -1332,6 +1333,23 @@ onMounted(load);
                 <p class="text-muted-foreground text-xs">
                   Zwischen 1 und 90 Tagen, Standard 14. Gilt für neu angelegte Aufträge; bestehende
                   behalten ihre Frist.
+                </p>
+              </div>
+
+              <div class="space-y-1.5">
+                <Label for="install-spread">Start verteilen über (Minuten)</Label>
+                <Input
+                  id="install-spread"
+                  v-model.number="install.spreadMinutes"
+                  type="number"
+                  min="0"
+                  max="240"
+                  class="w-40"
+                />
+                <p class="text-muted-foreground text-xs">
+                  Vorgabe im Installationsdialog, wenn mehrere Geräte gewählt sind; dort lässt sie sich
+                  je Installation ändern. Zwischen 0 und 240 Minuten, Standard 15. 0 heisst: alle zur
+                  selben Zeit.
                 </p>
               </div>
             </CardContent>

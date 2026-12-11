@@ -319,7 +319,8 @@ onBeforeUnmount(() => clearInterval(timer));
                     <TableHeader>
                       <TableRow>
                         <TableHead>Gerät</TableHead>
-                        <TableHead class="w-32">Status</TableHead>
+                        <TableHead>Zuletzt angemeldet</TableHead>
+                        <TableHead class="w-44">Status</TableHead>
                         <TableHead class="w-40">Ab</TableHead>
                         <TableHead class="w-40">Abgeschlossen</TableHead>
                         <TableHead>Ergebnis</TableHead>
@@ -328,7 +329,7 @@ onBeforeUnmount(() => clearInterval(timer));
 
                     <TableBody>
                       <TableRow v-if="jobs[installation.id]!.length === 0">
-                        <TableCell :colspan="5" class="text-muted-foreground py-6 text-center">
+                        <TableCell :colspan="6" class="text-muted-foreground py-6 text-center">
                           Die Geräte dieser Installation gibt es nicht mehr.
                         </TableCell>
                       </TableRow>
@@ -343,10 +344,20 @@ onBeforeUnmount(() => clearInterval(timer));
                               {{ job.hostname }}
                             </RouterLink>
                           </TableCell>
+                          <TableCell class="text-sm" :title="job.lastLogonUser ?? undefined">
+                            <template v-if="job.lastLogonUser">
+                              {{ job.lastLogonDisplayName ?? job.lastLogonUser }}
+                              <span v-if="job.lastLogonDisplayName" class="text-muted-foreground block text-xs">
+                                {{ job.lastLogonUser }}
+                              </span>
+                            </template>
+                            <span v-else class="text-muted-foreground">—</span>
+                          </TableCell>
                           <TableCell>
-                            <Badge variant="outline" :class="installJobBadgeClass(job.state)">
-                              {{ INSTALL_JOB_STATE_LABELS[job.state] }}
+                            <Badge variant="outline" :class="installJobBadgeClass(job.phase)">
+                              {{ INSTALL_JOB_STATE_LABELS[job.phase] }}
                             </Badge>
+                            <InstallRestartStatus :job="job" />
                           </TableCell>
                           <TableCell>{{ formatDateTime(job.notBefore) }}</TableCell>
                           <TableCell>{{ formatDateTime(job.completedAt) }}</TableCell>
@@ -375,12 +386,11 @@ onBeforeUnmount(() => clearInterval(timer));
                             >
                               {{ job.error }}
                             </span>
-                            <InstallRestartStatus :job="job" />
                           </TableCell>
                         </TableRow>
 
                         <TableRow v-if="expandedJobs.has(job.id)" class="bg-muted/30 hover:bg-muted/30">
-                          <TableCell :colspan="5" class="py-2">
+                          <TableCell :colspan="6" class="py-2">
                             <InstallResultList :results="job.results ?? []" />
                           </TableCell>
                         </TableRow>

@@ -1,7 +1,7 @@
 import type {
   AgentUpdateJobState,
   InstallJob,
-  InstallJobState,
+  InstallJobPhase,
   RestartJobState,
   RestartSkipReason,
   UpdateClassification,
@@ -96,10 +96,16 @@ export const EVENT_TYPE_LABELS: Record<UpdateEventType, string> = {
   hidden: 'ausgeblendet',
 };
 
-export const INSTALL_JOB_STATE_LABELS: Record<InstallJobState, string> = {
+/**
+ * Der Zustand eines Installationsauftrags in der Reihenfolge, in der er ihn
+ * durchläuft. „Wartet auf Neustart“ ist erledigt, solange ein installiertes
+ * Update noch den Neustart verlangt.
+ */
+export const INSTALL_JOB_STATE_LABELS: Record<InstallJobPhase, string> = {
   pending: 'geplant',
-  delivered: 'zugestellt',
+  delivered: 'übermittelt',
   running: 'läuft',
+  awaitingReboot: 'wartet auf Neustart',
   done: 'erledigt',
   failed: 'gescheitert',
   expired: 'verfallen',
@@ -237,7 +243,7 @@ export function installSummary(job: Pick<InstallJob, 'results' | 'error'>): stri
 }
 
 /** Dieselben Töne wie bei den Agent-Aufträgen; verfallen und abgebrochen sind neutral. */
-export function installJobBadgeClass(state: InstallJobState): string {
+export function installJobBadgeClass(state: InstallJobPhase): string {
   switch (state) {
     case 'pending':
       return 'bg-chart-1/15 text-chart-1 border-chart-1/30';
@@ -245,6 +251,8 @@ export function installJobBadgeClass(state: InstallJobState): string {
       return 'bg-chart-4/15 text-chart-4 border-chart-4/30';
     case 'running':
       return 'bg-warning/15 text-warning-foreground border-warning/40 dark:text-warning';
+    case 'awaitingReboot':
+      return 'bg-success/5 text-success border-dashed border-success/50';
     case 'done':
       return 'bg-success/15 text-success border-success/30';
     case 'failed':

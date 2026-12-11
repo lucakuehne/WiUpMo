@@ -312,6 +312,14 @@ export class DevicesService {
       conditions.push(`d.last_boot_at < now() - make_interval(days => ${days})`);
     }
 
+    // Ueber dieselbe Zahl wie die Spalte: Geraete ohne offenes Update zaehlen 0.
+    if (query.openUpdatesMin !== undefined) {
+      conditions.push(`coalesce(o.open_updates, 0) >= ${params.add(query.openUpdatesMin)}`);
+    }
+    if (query.openUpdatesMax !== undefined) {
+      conditions.push(`coalesce(o.open_updates, 0) <= ${params.add(query.openUpdatesMax)}`);
+    }
+
     if (query.pendingReboot !== undefined) {
       conditions.push(`coalesce(c.pending_reboot, false) = ${params.add(query.pendingReboot)}`);
     }
@@ -359,7 +367,7 @@ export class DevicesService {
       `SELECT id, hostname, ad_dn, ad_ou, ad_object_guid, os_name, os_version, os_build,
               status, agent_version, enrolled_at, last_seen_at, archived_at, archived_reason,
               last_logon_user, last_logon_display_name, last_boot_at, agent_diagnostics,
-              hardware, hardware_reported_at, sessions, sessions_reported_at
+              hardware, hardware_reported_at, sessions, sessions_reported_at, last_update_scan_at
          FROM devices WHERE id = $1`,
       [id],
     );
@@ -397,6 +405,7 @@ export class DevicesService {
       hardwareReportedAt: toIso(device.hardware_reported_at),
       sessions: (device.sessions as DeviceDetailDto['sessions']) ?? null,
       sessionsReportedAt: toIso(device.sessions_reported_at),
+      lastUpdateScanAt: toIso(device.last_update_scan_at),
       updates,
       checkins,
     };

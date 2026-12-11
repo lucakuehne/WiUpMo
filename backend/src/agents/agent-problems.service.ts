@@ -2,11 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { AgentProblemDeviceDto, AgentProblemDto } from './agent-problems.dto.js';
-import { TRANSMISSION_FAILURE, isOfflineUpdateWarning, problemKey } from './problem-key.js';
+import { TRANSMISSION_FAILURE, classifyLog, problemKey } from './problem-key.js';
 
 interface LogRow {
   device_id: string;
   hostname: string;
+  last_update_scan_at: Date | null;
   at: Date;
   level: string | null;
   message: string;
@@ -29,7 +30,7 @@ export class AgentProblemsService {
   async list(hours: number): Promise<AgentProblemDto[]> {
     // Agents vor 0.6.0 melden keine Liste, nur die juengste Stoerung.
     const rows: LogRow[] = await this.dataSource.query(
-      `SELECT d.id AS device_id, d.hostname, l.at, l.level, l.message
+      `SELECT d.id AS device_id, d.hostname, d.last_update_scan_at, l.at, l.level, l.message
          FROM devices d
          CROSS JOIN LATERAL (
            SELECT (x->>'at')::timestamptz AS at, x->>'level' AS level, x->>'message' AS message
@@ -62,15 +63,18 @@ export class AgentProblemsService {
 
     // Neueste zuerst: Was als Erstes eintrifft, ist je Gruppe und Geraet das Juengste.
     for (const row of rows) {
-      if (row.message.startsWith(TRANSMISSION_FAILURE)) continue;
-
-      const key = problemKey(row.message);
-      const offline = isOfflineUpdateWarning(
+      const category = classifyLog(
         row.message,
         row.at.getTime(),
         transmissionFailures.get(row.device_id) ?? [],
+        row.last_update_scan_at?.getTime() ?? null,
       );
-      const groupKey = `${offline ? 'offline' : 'stoerung'}|${key}`;
+      if (category === 'ignore') continue;
+
+      const key = problemKey(row.message);
+      const reason = category === 'problem' ? null : category;
+      const offline = reason !== null;
+      const groupKey = `${reason ?? 'stoerung'}|${key}`;
       const at = row.at.toISOString();
       const isError = row.level?.toLowerCase() === 'error';
 
@@ -85,6 +89,7 @@ export class AgentProblemsService {
             occurrences: 0,
             lastAt: at,
             offline,
+            reason,
             entries: [],
           },
           byDevice: new Map(),

@@ -221,6 +221,11 @@ await step('Installationsauftrag im Geraetedetail', async () => {
     await page.getByRole('radio', { name: 'Nach Update-Typ' }).check();
     await page.getByText('Alle Typen').waitFor({ timeout: 5_000 });
     await page.getByText(/\d+ offen/).first().waitFor({ timeout: 5_000 });
+    // Vorgewaehlt ist nur, wofuer etwas offen ist: Sicherheitsupdates ja, Treiber nicht.
+    const typeChecked = async (label) =>
+      page.getByRole('dialog').locator('label', { hasText: label }).getByRole('checkbox').getAttribute('aria-checked');
+    if ((await typeChecked('Sicherheitsupdates')) !== 'true') throw new Error('Sicherheitsupdates nicht vorgewaehlt');
+    if ((await typeChecked('Treiber')) !== 'false') throw new Error('Treiber ohne offenes Update vorgewaehlt');
     // Der Neustart danach ist vorgewaehlt.
     const restartAfter = page.getByRole('checkbox', { name: /Neustart danach anfordern/ });
     if ((await restartAfter.getAttribute('aria-checked')) !== 'true') {
@@ -370,7 +375,17 @@ await step('Installationen mit ihren Geraeten', async () => {
   await page.locator('table table a[href^="/devices/"]').first().waitFor({ timeout: 10_000 });
   // Die juengste Installation aus smoke.mjs hat den Neustart mitbestellt.
   await page.getByText('Neustart danach, falls nötig').first().waitFor({ timeout: 5_000 });
+  await page.getByRole('columnheader', { name: 'Zuletzt angemeldet' }).first().waitFor({ timeout: 5_000 });
   await capture(page, 'installationen');
+});
+
+await step('Geraeteliste: Filter nach Anzahl offener Updates aus der Adresse', async () => {
+  await page.goto(`${base}/devices?openUpdatesMin=1&openUpdatesMax=50`);
+  await page.locator('table tbody tr').first().waitFor({ timeout: 15_000 });
+  const min = await page.getByLabel('Offene Updates mindestens').inputValue();
+  const max = await page.getByLabel('Offene Updates höchstens').inputValue();
+  if (min !== '1' || max !== '50') throw new Error(`Filter aus der Adresse: ${min} bis ${max}`);
+  await capture(page, 'geraete-filter-offene-updates');
 });
 
 await step('Neustarts: Anforderung mit Geraeten, Geraet mit Verlauf und Dialog', async () => {
@@ -414,7 +429,7 @@ await step('Agents: Ausrollen mit Geraeten, Versionen, Stoerungen', async () => 
   await page.waitForURL(/\/agents\/problems/);
   await page.getByText('Testeintrag aus dem Smoke-Test').first().waitFor({ timeout: 10_000 });
   // Offline-Faelle aus smoke.mjs stehen getrennt, grau und zuletzt.
-  await page.getByText('Offline — weder Firmennetz noch VPN.').waitFor({ timeout: 10_000 });
+  await page.getByText('Kein Handlungsbedarf.').waitFor({ timeout: 10_000 });
   await capture(page, 'agents-stoerungen');
 
   // Ein altes Lesezeichen auf die Versionen in den Einstellungen findet hierher.

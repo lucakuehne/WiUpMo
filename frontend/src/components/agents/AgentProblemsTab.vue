@@ -53,9 +53,16 @@ async function load(): Promise<void> {
   }
 }
 
-/** Dieselbe Meldung kann als Störung und als offline vorkommen; zusammen sind sie eindeutig. */
+/** Dieselbe Meldung kann als Störung, offline und erledigt vorkommen; zusammen sind sie eindeutig. */
 function groupId(problem: AgentProblem): string {
-  return `${problem.offline ? 'offline' : 'stoerung'}|${problem.key}`;
+  return `${problem.reason ?? (problem.offline ? 'offline' : 'stoerung')}|${problem.key}`;
+}
+
+/** Warum eine Gruppe keine Störung ist, als Abzeichen; ein älteres Backend kennt nur „offline“. */
+function reasonBadge(problem: AgentProblem): { label: string; title: string } {
+  return problem.reason === 'resolved'
+    ? { label: 'danach erfolgreich', title: 'Die Update-Suche scheiterte, eine spätere gelang.' }
+    : { label: 'offline', title: 'Ohne Verbindung entstanden: weder Firmennetz noch VPN.' };
 }
 
 function toggle(problem: AgentProblem): void {
@@ -83,7 +90,8 @@ onMounted(load);
       <p class="text-muted-foreground max-w-4xl text-sm">
         Aus der Selbstauskunft im jüngsten Check-in jedes aktiven Geräts. Gleichartige Meldungen
         fallen zusammen; Zahlen wie Anzahlen oder Uhrzeiten zählen dabei nicht, Fehlercodes schon.
-        Übermittlungsfehler fehlen: Der Check-in, der sie mitbringt, ist selbst angekommen.
+        Übermittlungsfehler fehlen: Der Check-in, der sie mitbringt, ist selbst angekommen. Ebenso
+        Meldungen, die nichts Falsches sagen, etwa „Neustart eingeleitet“.
       </p>
       <div class="ml-auto flex items-center gap-2">
         <Select :model-value="hours" @update:model-value="onRangeChange">
@@ -135,7 +143,7 @@ onMounted(load);
 
           <TableRow v-else-if="problems.length === 0" class="hover:bg-transparent">
             <TableCell :colspan="6" class="text-muted-foreground py-6 text-center">
-              Keine Störungen — nur Meldungen von Geräten, die offline waren.
+              Keine Störungen — nur Meldungen ohne Handlungsbedarf.
             </TableCell>
           </TableRow>
 
@@ -143,9 +151,10 @@ onMounted(load);
             <!-- Zwischenüberschrift vor der ersten Offline-Gruppe. -->
             <TableRow v-if="problem === firstOffline" class="bg-muted/40 hover:bg-muted/40">
               <TableCell :colspan="6" class="text-muted-foreground py-2 text-xs whitespace-normal">
-                <span class="font-medium">Offline — weder Firmennetz noch VPN.</span>
-                Die Update-Suche scheiterte, und im selben Durchlauf erreichte das Gerät auch das
-                Backend nicht. Keine Störung, sondern der Normalfall unterwegs; zählt deshalb nicht mit.
+                <span class="font-medium">Kein Handlungsbedarf.</span>
+                „Offline“: entstanden, während das Gerät weder im Firmennetz noch im VPN war — der
+                Normalfall unterwegs. „Danach erfolgreich“: Die Update-Suche scheiterte, eine spätere
+                gelang, etwa nach dem Start, bevor das VPN stand. Beides zählt nicht als Störung.
               </TableCell>
             </TableRow>
 
@@ -163,9 +172,10 @@ onMounted(load);
                 <Badge
                   v-if="problem.offline"
                   variant="outline"
-                  class="bg-muted text-muted-foreground border-transparent"
+                  class="bg-muted text-muted-foreground border-transparent whitespace-nowrap"
+                  :title="reasonBadge(problem).title"
                 >
-                  offline
+                  {{ reasonBadge(problem).label }}
                 </Badge>
                 <Badge
                   v-else-if="problem.level === 'error'"

@@ -145,6 +145,9 @@ export class DeviceDetailDto {
   /** Zeitpunkt dieses Stands. */
   sessionsReportedAt: string | null;
 
+  /** Wann das Geraet zuletzt Update-Daten geliefert, also erfolgreich gesucht hat. */
+  lastUpdateScanAt: string | null;
+
   /** Alle aktuellen Zustaende, offene zuerst. */
   updates: DeviceUpdateDto[];
 

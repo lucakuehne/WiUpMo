@@ -16,6 +16,7 @@ import {
 import {
   MAX_CHECK_INTERVAL_MINUTES,
   MAX_INSTALL_EXPIRY_DAYS,
+  MAX_SPREAD_MINUTES,
   MIN_CHECK_INTERVAL_MINUTES,
   MIN_SEARCH_INTERVAL_MINUTES,
   MAX_SEARCH_INTERVAL_MINUTES,
@@ -258,10 +259,19 @@ export class InstallSettingsDto {
   @Max(MAX_INSTALL_EXPIRY_DAYS)
   @IsOptional()
   expiryDays?: number;
+
+  @toInt()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_SPREAD_MINUTES)
+  @IsOptional()
+  spreadMinutes?: number;
 }
 
 export class InstallSettingsViewDto {
   expiryDays: number;
+  /** Vorgabe der Streuung in Minuten, 0 bis 240. */
+  spreadMinutes: number;
 }
 
 /** Wie ein angeforderter Neustart beim Benutzer ablaeuft; nicht gesendete Felder bleiben. */

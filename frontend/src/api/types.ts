@@ -185,6 +185,8 @@ export interface DeviceDetail {
   /** Wer beim letzten Check-in angemeldet war (Agent ab 0.11.1); leer heisst niemand, null noch nie gemeldet. */
   sessions: DeviceSession[] | null;
   sessionsReportedAt: string | null;
+  /** Wann das Gerät zuletzt Update-Daten geliefert, also erfolgreich gesucht hat. */
+  lastUpdateScanAt: string | null;
   updates: DeviceUpdate[];
   checkins: DeviceCheckin[];
 }
@@ -558,6 +560,8 @@ export interface RetentionSettings {
 export interface InstallSettings {
   /** Tage nach dem Zeitpunkt, bis ein nicht abgeholter Installationsauftrag verfällt. */
   expiryDays: number;
+  /** Vorgabe der Streuung im Installationsdialog, in Minuten. */
+  spreadMinutes: number;
 }
 
 /** Wie ein angeforderter Neustart beim Benutzer abläuft. */
@@ -679,6 +683,9 @@ export type InstallJobState =
   | 'expired'
   | 'cancelled';
 
+/** Wie die Oberfläche den Zustand zeigt: erledigt, aber noch ohne Neustart, ist eigens. */
+export type InstallJobPhase = InstallJobState | 'awaitingReboot';
+
 export interface InstallJobUpdateResult {
   updateId: string;
   kbArticle: string | null;
@@ -698,6 +705,11 @@ export interface InstallJob {
   selectedCount: number;
   classifications: UpdateClassification[];
   state: InstallJobState;
+  /** Wie `state`, nur wartet ein erledigter Auftrag noch auf den Neustart. */
+  phase: InstallJobPhase;
+  /** Zuletzt angemeldet am Gerät. */
+  lastLogonUser: string | null;
+  lastLogonDisplayName: string | null;
   notBefore: string;
   expiresAt: string;
   createdBy: string;
@@ -758,7 +770,8 @@ export interface Installation {
   createdBy: string;
   createdAt: string;
   devices: number;
-  states: Record<InstallJobState, number>;
+  /** Wer auf den Neustart wartet, steht unter `awaitingReboot`, nicht unter `done`. */
+  states: Record<InstallJobPhase, number>;
   installedUpdates: number;
   failedUpdates: number;
   rebootDevices: number;
@@ -799,8 +812,10 @@ export interface AgentProblem {
   devices: number;
   occurrences: number;
   lastAt: string;
-  /** Entstand, während die Geräte offline waren — keine Störung, steht getrennt und zuletzt. */
+  /** Keine Störung, kein Handlungsbedarf — steht getrennt und zuletzt; warum, sagt `reason`. */
   offline: boolean;
+  /** `offline`: weder Firmennetz noch VPN; `resolved`: eine spätere Update-Suche gelang. */
+  reason: 'offline' | 'resolved' | null;
   entries: { deviceId: string; hostname: string; lastAt: string; occurrences: number; message: string }[];
 }
 

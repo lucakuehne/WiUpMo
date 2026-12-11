@@ -137,6 +137,22 @@ export class DeviceQueryDto {
   @IsOptional()
   notRebootedDays?: number;
 
+  /** Mindestens so viele offene Updates. */
+  @toInt()
+  @IsInt()
+  @Min(0)
+  @Max(10000)
+  @IsOptional()
+  openUpdatesMin?: number;
+
+  /** Hoechstens so viele offene Updates; 0 heisst: nichts offen. */
+  @toInt()
+  @IsInt()
+  @Min(0)
+  @Max(10000)
+  @IsOptional()
+  openUpdatesMax?: number;
+
   /** `true` nur mit ausstehendem Neustart, `false` nur ohne, weggelassen: egal. */
   @toBool()
   @IsBoolean()

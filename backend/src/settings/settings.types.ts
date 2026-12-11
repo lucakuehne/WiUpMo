@@ -303,13 +303,24 @@ export interface InstallSettings {
    * war, soll nicht unerwartet mit einer alten Anweisung loslegen.
    */
   expiryDays: number;
+
+  /**
+   * Vorgabe im Installationsdialog: Über so viele Minuten verteilt beginnen
+   * die Geräte, damit nicht alle gleichzeitig herunterladen. Gilt auch, wenn
+   * ein Auftrag ohne Angabe kommt.
+   */
+  spreadMinutes: number;
 }
 
 export const MIN_INSTALL_EXPIRY_DAYS = 1;
 export const MAX_INSTALL_EXPIRY_DAYS = 90;
 
+/** Obergrenze fuer die Streuung der Startzeiten. Vier Stunden, mehr ist ein anderer Tag. */
+export const MAX_SPREAD_MINUTES = 240;
+
 export const DEFAULT_INSTALL: InstallSettings = {
   expiryDays: 14,
+  spreadMinutes: 15,
 };
 
 /**

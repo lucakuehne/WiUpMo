@@ -19,6 +19,7 @@ import { PendingRebootSources1794441600000 } from '../../migrations/179444160000
 import { PostRebootPending1789600000000 } from '../../migrations/1789600000000-PostRebootPending.js';
 import { RestartAfterInstall1794614400000 } from '../../migrations/1794614400000-RestartAfterInstall.js';
 import { SessionLogons1794700800000 } from '../../migrations/1794700800000-SessionLogons.js';
+import { LastUpdateScan1794787200000 } from '../../migrations/1794787200000-LastUpdateScan.js';
 import { ALL_ENTITIES } from './entities/index.js';
 
 /**
@@ -81,6 +82,7 @@ export const dataSourceOptions: DataSourceOptions = {
     DeviceLogons1794528000000,
     RestartAfterInstall1794614400000,
     SessionLogons1794700800000,
+    LastUpdateScan1794787200000,
   ],
   migrationsTableName: 'schema_migrations',
 

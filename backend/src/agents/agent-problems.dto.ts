@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional } from 'class-validator';
 
@@ -45,11 +46,18 @@ export class AgentProblemDto {
   lastAt: string;
 
   /**
-   * Entstand, waehrend die Geraete offline waren — die Update-Suche scheiterte,
-   * und im selben Durchlauf auch die Uebermittlung ans Backend. Keine Stoerung;
-   * diese Gruppen stehen getrennt und zuletzt.
+   * Keine Stoerung, kein Handlungsbedarf; diese Gruppen stehen getrennt und
+   * zuletzt. Warum, sagt `reason`.
    */
   offline: boolean;
+
+  /**
+   * `offline`: entstand ohne Verbindung — weder Firmennetz noch VPN.
+   * `resolved`: die Update-Suche scheiterte, eine spaetere gelang.
+   * `null` bei einer Stoerung.
+   */
+  @ApiProperty({ enum: ['offline', 'resolved'], nullable: true })
+  reason: 'offline' | 'resolved' | null;
 
   /** Die betroffenen Geraete, juengste Meldung zuerst. */
   entries: AgentProblemDeviceDto[];

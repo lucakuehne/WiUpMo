@@ -584,6 +584,12 @@ export class CheckinService {
            THEN $2
            ELSE sessions_reported_at
          END,
+         -- Erfolgreich gesucht: Der Snapshot traegt die Liste der offenen
+         -- Updates. Auch aus einer Nachreichung — es zaehlt der spaeteste.
+         last_update_scan_at = CASE
+           WHEN $14::boolean THEN GREATEST(COALESCE(last_update_scan_at, $2), $2)
+           ELSE last_update_scan_at
+         END,
          updated_at    = now()
        WHERE id = $1`,
       [
@@ -600,6 +606,7 @@ export class CheckinService {
         snapshot.host.lastBootAt ?? null,
         snapshot.hardware ? JSON.stringify(snapshot.hardware) : null,
         snapshot.sessions ? JSON.stringify(snapshot.sessions.map(withPlausibleLastInput)) : null,
+        snapshot.availableUpdates != null,
       ],
     );
   }

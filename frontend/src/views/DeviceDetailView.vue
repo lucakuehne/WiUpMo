@@ -12,7 +12,7 @@ import {
   WifiOff,
 } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
-import { TRANSMISSION_FAILURE, isOfflineEntry } from '@/agent-log';
+import { TRANSMISSION_FAILURE, classifyEntry, type LogCategory } from '@/agent-log';
 import { useRouter } from 'vue-router';
 import { toast } from 'vue-sonner';
 import { del, get, post } from '@/api/client';
@@ -190,11 +190,32 @@ const latestCheckin = computed(() => device.value?.checkins[0] ?? null);
 /** Neueste zuerst — der Agent liefert sie in zeitlicher Reihenfolge. */
 const agentLogs = computed(() => [...(device.value?.agentDiagnostics?.recentLogs ?? [])].reverse());
 
-/** Im Agent-Protokoll grau statt als Warnung: offline entstanden, keine Störung. */
-const offlineLogs = computed(() => {
+/** Wie jede Meldung zählt — dieselbe Regel wie unter Agents → Störungen. */
+const logCategories = computed(() => {
   const entries = device.value?.agentDiagnostics?.recentLogs ?? [];
-  return new Set(entries.filter((entry) => isOfflineEntry(entry, entries)));
+  const lastScan = device.value?.lastUpdateScanAt ?? null;
+  return new Map<AgentLogEntry, LogCategory>(
+    entries.map((entry) => [entry, classifyEntry(entry, entries, lastScan)]),
+  );
 });
+
+const categoryOf = (entry: AgentLogEntry): LogCategory => logCategories.value.get(entry) ?? 'problem';
+
+/** Im Agent-Protokoll grau statt als Warnung: keine Störung, und warum. */
+function logBadge(entry: AgentLogEntry): { label: string; title: string } | null {
+  switch (categoryOf(entry)) {
+    case 'offline':
+      return { label: 'offline', title: 'Ohne Verbindung entstanden: weder Firmennetz noch VPN.' };
+    case 'resolved':
+      return { label: 'danach erfolgreich', title: 'Eine spätere Update-Suche gelang.' };
+    case 'ignore':
+      return entry.message.startsWith(TRANSMISSION_FAILURE)
+        ? { label: 'offline', title: 'Das Backend war nicht erreichbar; der Agent hat später nachgeliefert.' }
+        : { label: 'Hinweis', title: 'Keine Störung.' };
+    default:
+      return null;
+  }
+}
 
 /**
  * Warnungen und Fehler aus dem jüngsten Durchlauf, älteste zuerst.
@@ -221,21 +242,20 @@ const currentAgentEntries = computed<AgentLogEntry[]>(() => {
 
   return entries.filter(
     (entry) =>
-      new Date(entry.at).getTime() > since && !entry.message.startsWith(TRANSMISSION_FAILURE),
+      new Date(entry.at).getTime() > since && categoryOf(entry) !== 'ignore',
   );
 });
 
 /**
- * Die Störungen darunter. Was offline entstand — Update-Suche gescheitert,
- * Backend im selben Durchlauf ebenfalls nicht erreichbar —, zählt nicht dazu;
- * es steht als graue Zeile darunter.
+ * Die Störungen darunter. Was offline entstand, steht als graue Zeile darunter;
+ * was sich mit einer späteren Update-Suche erledigt hat, gar nicht.
  */
 const currentAgentProblems = computed(() =>
-  currentAgentEntries.value.filter((entry) => !offlineLogs.value.has(entry)),
+  currentAgentEntries.value.filter((entry) => categoryOf(entry) === 'problem'),
 );
 
 const currentOffline = computed(() =>
-  currentAgentEntries.value.filter((entry) => offlineLogs.value.has(entry)),
+  currentAgentEntries.value.filter((entry) => categoryOf(entry) === 'offline'),
 );
 
 /**
@@ -951,9 +971,10 @@ onMounted(load);
                       </RouterLink>
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline" :class="installJobBadgeClass(job.state)">
-                        {{ INSTALL_JOB_STATE_LABELS[job.state] }}
+                      <Badge variant="outline" :class="installJobBadgeClass(job.phase)">
+                        {{ INSTALL_JOB_STATE_LABELS[job.phase] }}
                       </Badge>
+                      <InstallRestartStatus :job="job" />
                     </TableCell>
                     <TableCell>{{ formatDateTime(job.notBefore) }}</TableCell>
                     <TableCell>{{ formatDateTime(job.completedAt) }}</TableCell>
@@ -983,7 +1004,6 @@ onMounted(load);
                       >
                         {{ job.error }}
                       </span>
-                      <InstallRestartStatus :job="job" />
                     </TableCell>
                   </TableRow>
 
@@ -1249,17 +1269,17 @@ onMounted(load);
                 <TableRow
                   v-for="(entry, index) in agentLogs"
                   :key="`${entry.at}-${index}`"
-                  :class="offlineLogs.has(entry) ? 'text-muted-foreground' : ''"
+                  :class="logBadge(entry) ? 'text-muted-foreground' : ''"
                 >
                   <TableCell>{{ formatDateTime(entry.at) }}</TableCell>
                   <TableCell>
                     <Badge
-                      v-if="offlineLogs.has(entry)"
+                      v-if="logBadge(entry)"
                       variant="outline"
                       class="bg-muted text-muted-foreground border-transparent"
-                      title="Im selben Durchlauf war auch das Backend nicht erreichbar: weder Firmennetz noch VPN."
+                      :title="logBadge(entry)!.title"
                     >
-                      offline
+                      {{ logBadge(entry)!.label }}
                     </Badge>
                     <Badge
                       v-else

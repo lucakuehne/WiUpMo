@@ -187,6 +187,13 @@ await step('Geraeteliste', async () => {
   assert.equal(await total(`agentVersion=0.0.1&agentVersion=${AGENT_VERSION}`), 1);
   assert.equal(await total('agentVersion=0.0.1'), 0);
   await api.request('GET', '/api/devices?updateSource=wsus&updateSource=kaputt', { expect: 400 });
+
+  // Nach Anzahl offener Updates, von … bis …; die Grenzen zaehlen mit.
+  assert.equal(await total('openUpdatesMin=2'), 1);
+  assert.equal(await total('openUpdatesMin=3'), 0);
+  assert.equal(await total('openUpdatesMin=1&openUpdatesMax=2'), 1);
+  assert.equal(await total('openUpdatesMax=1'), 0);
+  await api.request('GET', '/api/devices?openUpdatesMin=-1', { expect: 400 });
 });
 
 await step('Geraetedetail mit Update-Zustaenden', async () => {
@@ -678,6 +685,22 @@ await step('Installationsauftrag: angelegt, ausgeliefert, zurueckgemeldet', asyn
   assert.match(job.results[0].title, /Spaetes Sicherheitsupdate/);
   assert.equal(job.results[0].rebootRequired, true);
 
+  // Erledigt, aber das Update verlangt den Neustart: Bis das Geraet ihn meldet,
+  // wartet der Auftrag darauf — am Auftrag und in der Installation.
+  assert.equal(job.phase, 'awaitingReboot');
+  assert.equal(job.lastLogonUser, installHost.lastLogonUser ?? null);
+  let installation = (await api.get('/api/installations?limit=20')).items.find((i) => i.id === job.installationId);
+  assert.deepEqual([installation.states.awaitingReboot, installation.states.done], [1, 0]);
+
+  await checkin(agent, installDevice.token, snapshot({
+    hostInfo: { ...installHost, lastBootAt: new Date(Date.now() + 30_000).toISOString() },
+    collectedAt: minutesAgo(0.5),
+    available: [U.late, U.defender],
+  }));
+  assert.equal((await installJobs(installDevice.deviceId))[0].phase, 'done', 'nach dem Neustart erledigt');
+  installation = (await api.get('/api/installations?limit=20')).items.find((i) => i.id === job.installationId);
+  assert.deepEqual([installation.states.awaitingReboot, installation.states.done], [0, 1]);
+
   // Fremde Auftraege kann ein Geraet nicht abschliessen.
   await agent.request('POST', '/api/agent/v1/install-result', { body: { jobId, state: 'failed' }, token: device.token, expect: 404 });
 });
@@ -735,6 +758,24 @@ await step('Installationsauftrag: Streuung, uebergangene Geraete', async () => {
     assert.ok(offset >= 0 && offset <= 15 * 60_000, `Start ${offset / 60_000} min nach dem Zeitpunkt`);
     await api.post(`/api/install-jobs/${job.id}/cancel`);
   }
+
+  // Ohne Angabe gilt die Vorgabe aus den Einstellungen: erst 15, dann 0 Minuten.
+  assert.equal((await api.get('/api/settings')).install.spreadMinutes, 15, 'Vorgabe der Streuung');
+  await api.put('/api/settings/install', { spreadMinutes: 0 });
+  await api.request('PUT', '/api/settings/install', { body: { spreadMinutes: 241 }, expect: 400 });
+  const unspread = await api.post('/api/install-jobs', {
+    deviceIds: [installDevice.deviceId, secondDevice.deviceId],
+    scope: 'types',
+    classifications: allTypes,
+    notBefore: new Date(start).toISOString(),
+  });
+  assert.equal(unspread.created, 2);
+  for (const id of [installDevice.deviceId, secondDevice.deviceId]) {
+    const [job] = await installJobs(id);
+    assert.equal(new Date(job.notBefore).getTime(), start, 'ohne Streuung alle zur selben Zeit');
+    await api.post(`/api/install-jobs/${job.id}/cancel`);
+  }
+  await api.put('/api/settings/install', { spreadMinutes: 15 });
 
   // Nur Sicherheitsupdates: INST hat eines offen, INST2 nur eine Definition.
   const security = await api.post('/api/install-jobs', {
@@ -932,10 +973,15 @@ await step('Stoerungen der Agents, nach Meldung zusammengefasst', async () => {
   // getrennt und zuletzt. Ohne gescheiterte Uebermittlung bleibt es Stoerung.
   const wuWarning = 'Update-Zustand nicht lesbar, Check-in ohne Update-Daten. "Search: Smoke-Offline 0x80240438."';
   const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString();
-  const withLogs = (hostInfoOf, recentLogs) => ({
-    ...snapshot({ hostInfo: hostInfoOf, collectedAt: minutesAgo(1) }),
-    diagnostics: { queuedSnapshots: 0, updaterTaskRegistered: true, recentLogs },
-  });
+  // Wie der Agent nach einer gescheiterten Suche: ohne Liste der offenen Updates.
+  const withLogs = (hostInfoOf, recentLogs, { searched = false } = {}) => {
+    const { availableUpdates, ...rest } = snapshot({ hostInfo: hostInfoOf, collectedAt: minutesAgo(1) });
+    return {
+      ...rest,
+      ...(searched ? { availableUpdates } : {}),
+      diagnostics: { queuedSnapshots: 0, updaterTaskRegistered: true, recentLogs },
+    };
+  };
   const offlineHost = host(`OFFLINE-${RUN}`);
   const offlineDevice = await enroll(agent, enrollmentToken, offlineHost);
   await checkin(agent, offlineDevice.token, withLogs(offlineHost, [
@@ -946,13 +992,24 @@ await step('Stoerungen der Agents, nach Meldung zusammengefasst', async () => {
   const wsusDevice = await enroll(agent, enrollmentToken, wsusHost);
   await checkin(agent, wsusDevice.token, withLogs(wsusHost, [{ at: ago(200), level: 'Warning', message: wuWarning }]));
 
+  // Danach erfolgreich: Die Suche scheiterte, die naechste gelang — etwa nach dem
+  // Start, bevor das VPN stand. Dazu eine Meldung, die nichts Falsches sagt.
+  const laterHost = host(`WIEDER-${RUN}`);
+  const laterDevice = await enroll(agent, enrollmentToken, laterHost);
+  await checkin(agent, laterDevice.token, withLogs(laterHost, [
+    { at: ago(400), level: 'Warning', message: wuWarning },
+    { at: ago(390), level: 'Warning', message: 'Neustart eingeleitet ("vom Benutzer bestaetigt").' },
+  ], { searched: true }));
+
   const withOffline = await api.get('/api/agent-problems?hours=1');
   const smokeOffline = withOffline.filter((p) => p.key.includes('Smoke-Offline'));
   assert.deepEqual(
-    smokeOffline.map((p) => [p.offline, p.entries.map((e) => e.hostname)]),
-    [[false, [`WSUSWEG-${RUN}`]], [true, [`OFFLINE-${RUN}`]]],
-    'Stoerung zuerst, offline getrennt danach',
+    smokeOffline.map((p) => [p.offline, p.reason, p.entries.map((e) => e.hostname)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))),
+    [[false, null, [`WSUSWEG-${RUN}`]], [true, 'offline', [`OFFLINE-${RUN}`]], [true, 'resolved', [`WIEDER-${RUN}`]]],
+    'Stoerung, offline und danach erfolgreich getrennt',
   );
+  assert.equal(smokeOffline[0].reason, null, 'Stoerung zuerst');
+  assert.ok(!withOffline.some((p) => p.key.startsWith('Neustart eingeleitet')), '"Neustart eingeleitet" ist keine Stoerung');
   assert.ok(withOffline.findIndex((p) => p.offline) > withOffline.findLastIndex((p) => !p.offline), 'Offline zuletzt');
 
   // Die letzte Stunde: Die Testeintraege tragen den Zeitpunkt ihres Snapshots
