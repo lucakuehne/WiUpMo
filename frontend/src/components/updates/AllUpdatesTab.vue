@@ -364,7 +364,7 @@ onMounted(() => {
                   <span v-else class="text-muted-foreground">—</span>
                 </TableCell>
 
-                <TableCell>
+                <TableCell class="min-w-64 whitespace-normal break-words">
                   <div>{{ row.title }}</div>
                   <div v-if="row.categories.length" class="text-muted-foreground text-xs">
                     {{ row.categories.join(', ') }}

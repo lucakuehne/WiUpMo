@@ -325,7 +325,7 @@ onMounted(() => {
                     <span v-else class="text-muted-foreground">—</span>
                   </TableCell>
 
-                  <TableCell>
+                  <TableCell class="min-w-64 whitespace-normal break-words">
                     <RouterLink
                       :to="{ name: 'update', params: { id: row.id } }"
                       class="hover:underline"

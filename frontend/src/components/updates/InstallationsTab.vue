@@ -237,7 +237,8 @@ onBeforeUnmount(() => clearInterval(timer));
                 <div class="text-muted-foreground text-xs">{{ installation.createdBy }}</div>
               </TableCell>
 
-              <TableCell>
+              <!-- Die Typen können lang werden; sie brechen um, statt die Tabelle zu verbreitern. -->
+              <TableCell class="min-w-48 whitespace-normal break-words">
                 <div>{{ installScopeLabel(installation) }}</div>
                 <div v-if="installation.restartAfter" class="text-muted-foreground text-xs">
                   Neustart danach, falls nötig
@@ -263,7 +264,7 @@ onBeforeUnmount(() => clearInterval(timer));
 
               <TableCell><InstallationProgress :states="installation.states" /></TableCell>
 
-              <TableCell class="text-sm">
+              <TableCell class="text-sm whitespace-normal">
                 <div v-if="installation.installedUpdates > 0">
                   {{ installation.installedUpdates }}
                   {{ installation.installedUpdates === 1 ? 'Update' : 'Updates' }} installiert

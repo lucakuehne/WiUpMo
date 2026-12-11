@@ -838,6 +838,17 @@ await step('Installationsauftrag: Streuung, uebergangene Geraete', async () => {
   }
   await api.put('/api/settings/install', { spreadMinutes: 15 });
 
+  // Fuer ui-smoke: eine Installation mit fast allen Typen — der Umfang wird lang
+  // und darf die Liste nicht verbreitern.
+  const longScope = await api.post('/api/install-jobs', {
+    deviceIds: [installDevice.deviceId],
+    scope: 'types',
+    classifications: allTypes.filter((type) => type !== 'other'),
+    notBefore: new Date(start).toISOString(),
+  });
+  assert.equal(longScope.created, 1);
+  await api.post(`/api/install-jobs/${(await installJobs(installDevice.deviceId))[0].id}/cancel`);
+
   // Nur Sicherheitsupdates: INST hat eines offen, INST2 nur eine Definition.
   const security = await api.post('/api/install-jobs', {
     deviceIds: [installDevice.deviceId, secondDevice.deviceId],

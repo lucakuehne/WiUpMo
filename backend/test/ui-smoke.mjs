@@ -255,6 +255,7 @@ await step('Installationsauftrag im Geraetedetail', async () => {
     await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 });
   }
   await page.getByText(/Installationsauftrag|Installation läuft/).first().waitFor({ timeout: 10_000 });
+  await assertNoTableScroll(page, 'Geraet, offene Updates');
   await capture(page, 'geraet-auftrag');
 
   await page.getByRole('tab', { name: /Installationen/ }).click();
@@ -360,6 +361,7 @@ await step('Updates: offene, alle nach Typ, Detailseite und zurueck', async () =
   await page.getByRole('button', { name: /^Sicherheitsupdates/ }).click();
   await page.waitForURL(/\/updates\?.*classification=security/);
   await page.locator('table tbody tr').first().waitFor({ timeout: 15_000 });
+  await assertNoTableScroll(page, 'Offene Updates');
   await capture(page, 'updates');
 
   await page.getByRole('tab', { name: 'Alle Updates' }).click();
@@ -367,6 +369,7 @@ await step('Updates: offene, alle nach Typ, Detailseite und zurueck', async () =
   await page.getByRole('button', { name: /^Definitionsupdates/ }).click();
   await page.waitForURL(/classification=definition/);
   await page.locator('table tbody tr', { hasText: 'Definitionsupdate' }).first().waitFor({ timeout: 15_000 });
+  await assertNoTableScroll(page, 'Alle Updates');
   await capture(page, 'updates-alle');
 
   await page.locator('table tbody tr').first().click();

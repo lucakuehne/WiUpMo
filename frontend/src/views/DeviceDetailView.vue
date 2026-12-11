@@ -819,7 +819,7 @@ onMounted(load);
                       <span v-else class="text-muted-foreground">—</span>
                     </TableCell>
 
-                    <TableCell>
+                    <TableCell class="min-w-64 whitespace-normal break-words">
                       <div>
                         {{ update.title }}
                         <Badge
@@ -957,7 +957,7 @@ onMounted(load);
                       <div>{{ formatDateTime(job.createdAt) }}</div>
                       <div class="text-muted-foreground text-xs">{{ job.createdBy }}</div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell class="min-w-48 whitespace-normal break-words">
                       <div>{{ installScopeLabel(job) }}</div>
                       <RouterLink
                         :to="{
