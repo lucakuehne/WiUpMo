@@ -378,7 +378,7 @@ await step('Berichte', async () => {
   const summary = await api.get('/api/reports/summary');
   assert.ok(summary.devicesEnrolled >= 1);
   assert.ok(summary.openUpdatesTotal >= 2);
-  for (const path of ['compliance', 'patch-age', 'stale-agents', 'missing-agents', 'time-to-patch', 'failures', 'trend?days=30', 'agent-versions', 'agent-trend?days=30']) {
+  for (const path of ['missing-agents', 'trend?days=30', 'agent-versions', 'agent-trend?days=30']) {
     await api.get(`/api/reports/${path}`);
   }
   const sources = await api.get('/api/reports/update-sources');
@@ -396,6 +396,67 @@ await step('Berichte', async () => {
     sourceTrend.some((p) => p.date === today && p.source === 'wsus' && p.devices >= 1),
     'die Quelle des Testgeraets fehlt im Quellenverlauf',
   );
+});
+
+await step('Auswertungs-Baukasten: Katalog, vorbereitete, eigene, Speichern', async () => {
+  const catalog = await api.get('/api/report-builder/catalog');
+  assert.deepEqual(catalog.sources.map((s) => s.key), ['devices', 'deviceUpdates', 'installJobs', 'restartJobs', 'logons']);
+  assert.ok(catalog.settings.criticalOpenDays > 0);
+
+  // Jede vorbereitete laeuft durch.
+  const reports = await api.get('/api/saved-reports');
+  const system = reports.filter((r) => r.system);
+  assert.ok(system.length >= 7, `${system.length} vorbereitete`);
+  for (const report of system) {
+    const result = await api.post('/api/report-builder/run', report.definition);
+    assert.ok(Array.isArray(result.rows), report.name);
+  }
+
+  // Liste: die Geraete-Kennung kommt fuer Verweise mit, gefiltert nach dem Testgeraet.
+  const list = await api.post('/api/report-builder/run', {
+    source: 'devices',
+    dimensions: [{ field: 'hostname' }, { field: 'openUpdates' }, { field: 'updateSource' }],
+    measures: [],
+    filters: [{ field: 'hostname', op: 'eq', value: HOST }],
+  });
+  const [row] = (await api.get(`/api/devices?search=${HOST}`)).items;
+  assert.deepEqual(list.rows, [[HOST, row.openUpdates, 'WSUS']], 'wie die Geraeteliste, Aufzaehlung als Bezeichnung');
+  assert.deepEqual(list.deviceIds, [device.deviceId]);
+
+  // Gruppiert, mit Kennzahlen; das Testgeraet zaehlt mit.
+  const grouped = await api.post('/api/report-builder/run', {
+    source: 'devices',
+    dimensions: [{ field: 'updateSource' }],
+    measures: [{ aggregate: 'count' }, { aggregate: 'sum', field: 'openUpdates' }, { aggregate: 'median', field: 'openUpdates' }],
+    filters: [{ field: 'deviceStatus', op: 'in', value: ['active'] }],
+    sort: [{ column: 'm0', dir: 'desc' }],
+  });
+  assert.deepEqual(grouped.columns.map((c) => c.label), ['Update-Quelle', 'Anzahl Geräte', 'Summe Offene Updates', 'Median Offene Updates']);
+  const wsus = grouped.rows.find((r) => r[0] === 'WSUS');
+  assert.ok(wsus && wsus[1] >= 1 && wsus[2] >= row.openUpdates, 'WSUS mit dem Testgeraet');
+  assert.equal(grouped.deviceIds, null);
+
+  // Unpassendes mit Meldung abgelehnt.
+  await api.request('POST', '/api/report-builder/run', {
+    body: { source: 'devices', dimensions: [{ field: 'gibtsnicht' }], measures: [], filters: [] },
+    expect: 400,
+  });
+  await api.request('POST', '/api/report-builder/run', {
+    body: { source: 'devices', dimensions: [{ field: 'hostname' }], measures: [{ aggregate: 'sum', field: 'hostname' }], filters: [] },
+    expect: 400,
+  });
+
+  // Speichern, aendern, loeschen; alle sehen sie, der Ersteller darf aendern.
+  const definition = { source: 'deviceUpdates', dimensions: [{ field: 'state' }], measures: [{ aggregate: 'count' }], filters: [], chart: { type: 'pie' } };
+  const saved = await api.post('/api/saved-reports', { name: `Smoke ${RUN}`, description: 'aus dem Smoke-Test', definition });
+  assert.deepEqual([saved.system, saved.editable, saved.createdBy], [false, true, ADMIN.username]);
+  const renamed = await api.put(`/api/saved-reports/${saved.id}`, { name: `Smoke ${RUN} neu`, definition });
+  assert.equal(renamed.name, `Smoke ${RUN} neu`);
+  assert.ok((await api.get('/api/saved-reports')).some((r) => r.id === saved.id && r.name === `Smoke ${RUN} neu`));
+  await api.request('POST', '/api/saved-reports', { body: { name: 'kaputt', definition: { ...definition, source: 'gibtsnicht' } }, expect: 400 });
+  await api.request('PUT', '/api/saved-reports/00000000-0000-4000-8000-000000000000', { body: { name: 'x', definition }, expect: 404 });
+  await api.request('DELETE', `/api/saved-reports/${saved.id}`);
+  assert.ok(!(await api.get('/api/saved-reports')).some((r) => r.id === saved.id));
 });
 
 await step('Verlaeufe stuendlich und woechentlich', async () => {

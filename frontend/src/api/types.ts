@@ -425,61 +425,6 @@ export interface UpdateSourcesReport {
   changes: SourceChange[];
 }
 
-export interface PatchAgeBucket {
-  fromDays: number | null;
-  toDays: number | null;
-  label: string;
-  devices: number;
-}
-
-export interface PatchAgeReport {
-  buckets: PatchAgeBucket[];
-  osBuilds: Array<{ osName: string | null; osBuild: string | null; devices: number }>;
-}
-
-export interface ComplianceDevice {
-  deviceId: string;
-  hostname: string;
-  adOu: string | null;
-  openSecurityUpdates: number;
-  oldestOpenDays: number | null;
-  lastSeenAt: string | null;
-  pendingReboot: boolean;
-}
-
-export interface StaleAgent {
-  deviceId: string;
-  hostname: string;
-  adOu: string | null;
-  lastSeenAt: string | null;
-  daysSilent: number | null;
-  agentVersion: string | null;
-}
-
-export interface MissingAgent {
-  deviceId: string;
-  hostname: string;
-  adOu: string | null;
-  osName: string | null;
-  adDn: string | null;
-}
-
-export interface TimeToPatch {
-  severity: string;
-  updates: number;
-  medianDays: number | null;
-  p90Days: number | null;
-}
-
-export interface FailureGroup {
-  updateId: string;
-  kbArticle: string | null;
-  title: string;
-  hresult: number | null;
-  devices: number;
-  attempts: number;
-}
-
 export type AdSyncTrigger = 'scheduled' | 'manual';
 
 export type AdSyncStatus = 'running' | 'success' | 'failed';
@@ -881,4 +826,124 @@ export interface AdStatus {
   intervalMinutes: number;
   running: boolean;
   lastRun: AdSyncRun | null;
+}
+
+// --- Auswertungs-Baukasten ------------------------------------------------------
+
+export type ReportFieldType = 'text' | 'number' | 'date' | 'boolean' | 'enum';
+export type ReportAggregate = 'count' | 'countDistinct' | 'sum' | 'avg' | 'median' | 'p90' | 'min' | 'max' | 'shareTrue';
+export type ReportBucket = 'day' | 'week' | 'month' | 'year';
+export type ReportFilterOp =
+  | 'eq'
+  | 'neq'
+  | 'in'
+  | 'notIn'
+  | 'contains'
+  | 'notContains'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'empty'
+  | 'notEmpty'
+  | 'isTrue'
+  | 'isFalse'
+  | 'withinDays'
+  | 'olderThanDays'
+  | 'before'
+  | 'after';
+export type ReportChartType = 'bar' | 'line' | 'pie';
+export type ReportSettingRef = 'staleAgentDays' | 'criticalOpenDays';
+export type ReportFilterValue = string | number | boolean | string[] | { setting: ReportSettingRef } | null;
+
+export interface ReportField {
+  key: string;
+  label: string;
+  type: ReportFieldType;
+  unit?: string;
+  hint?: string;
+  options?: { value: string; label: string }[];
+}
+
+export interface ReportSource {
+  key: string;
+  label: string;
+  description: string;
+  rowLabel: string;
+  fields: ReportField[];
+}
+
+export interface ReportCatalog {
+  sources: ReportSource[];
+  /** Je Kennzahl die passenden Feldtypen; leer bei „Anzahl“. */
+  aggregateTypes: Record<ReportAggregate, ReportFieldType[]>;
+  filterOps: Record<ReportFieldType, ReportFilterOp[]>;
+  /** Schwellwerte aus den Einstellungen mit ihrem Wert. */
+  settings: Record<ReportSettingRef, number>;
+}
+
+export interface ReportDimension {
+  field: string;
+  bucket?: ReportBucket;
+  label?: string;
+}
+
+export interface ReportMeasure {
+  aggregate: ReportAggregate;
+  field?: string;
+  label?: string;
+}
+
+export interface ReportFilter {
+  field: string;
+  op: ReportFilterOp;
+  value?: ReportFilterValue;
+}
+
+export interface ReportSort {
+  /** `d0` … Spalten, `m0` … Kennzahlen. */
+  column: string;
+  dir: 'asc' | 'desc';
+}
+
+export interface ReportDefinition {
+  source: string;
+  dimensions: ReportDimension[];
+  measures: ReportMeasure[];
+  filters: ReportFilter[];
+  sort?: ReportSort[];
+  limit?: number;
+  chart?: { type: ReportChartType } | null;
+}
+
+export interface ReportResultColumn {
+  key: string;
+  field?: string;
+  label: string;
+  type: ReportFieldType;
+  unit?: string;
+  bucket?: ReportBucket;
+  measure: boolean;
+}
+
+export interface ReportResult {
+  columns: ReportResultColumn[];
+  /** Werte in der Reihenfolge der Spalten; Aufzählungen schon als Bezeichnung. */
+  rows: unknown[][];
+  /** In der Einzelliste je Zeile das Gerät. */
+  deviceIds: (string | null)[] | null;
+  truncated: boolean;
+}
+
+export interface SavedReport {
+  /** `system:…` bei vorbereiteten, sonst eine UUID. */
+  id: string;
+  name: string;
+  description: string | null;
+  definition: ReportDefinition;
+  system: boolean;
+  createdBy: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  editable: boolean;
 }

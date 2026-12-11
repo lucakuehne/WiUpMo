@@ -437,10 +437,24 @@ await step('Agents: Ausrollen mit Geraeten, Versionen, Stoerungen', async () => 
   await page.waitForURL(/\/agents\/versions/);
 });
 
-await step('Berichte', async () => {
-  await page.goto(`${base}/reports`);
-  await page.waitForTimeout(1000);
-  await capture(page, 'berichte');
+await step('Auswertungen: vorbereitete mit Diagramm, neue im Baukasten', async () => {
+  await page.goto(`${base}/reports?report=system:patch-age`);
+  await page.getByRole('heading', { level: 2, name: 'Patch-Alter' }).waitFor({ timeout: 15_000 });
+  await page.locator('canvas').first().waitFor({ timeout: 10_000 });
+  await page.getByRole('columnheader', { name: /Anzahl Geräte/ }).waitFor({ timeout: 10_000 });
+  await capture(page, 'auswertungen-patch-alter');
+
+  // Den Aufbau aufklappen: Spalten, Kennzahlen, Filter stehen da.
+  await page.getByRole('button', { name: /Aufbau:/ }).click();
+  await page.getByRole('heading', { name: 'Kennzahlen' }).waitFor({ timeout: 5_000 });
+  await capture(page, 'auswertungen-aufbau');
+
+  // Eine neue fängt beim Aufbau an, mit einer Liste der Geräte.
+  await page.getByRole('button', { name: 'Neue Auswertung' }).click();
+  await page.waitForURL(/report=new/);
+  await page.getByRole('heading', { name: 'Spalten' }).waitFor({ timeout: 5_000 });
+  await page.locator('table tbody tr').first().waitFor({ timeout: 10_000 });
+  await capture(page, 'auswertungen-neu');
 });
 
 for (const section of SETTINGS) {

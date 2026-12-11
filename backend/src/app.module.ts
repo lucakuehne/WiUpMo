@@ -15,6 +15,7 @@ import { InstallJobsModule } from './install-jobs/install-jobs.module.js';
 import { PreferencesModule } from './preferences/preferences.module.js';
 import { HealthController } from './health/health.controller.js';
 import { ReleasesModule } from './releases/releases.module.js';
+import { ReportBuilderModule } from './report-builder/report-builder.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { RestartJobsModule } from './restart-jobs/restart-jobs.module.js';
 import { RetentionModule } from './retention/retention.module.js';
@@ -47,6 +48,7 @@ const frontendAvailable = existsSync(frontendRoot);
     UpdatesModule,
     SettingsModule,
     ReportsModule,
+    ReportBuilderModule,
     ReleasesModule,
     InstallJobsModule,
     PreferencesModule,

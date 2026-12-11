@@ -60,73 +60,12 @@ export class UpdateSourcesReportDto {
   changes: SourceChangeDto[];
 }
 
-export class PatchAgeBucketDto {
-  /** Untergrenze in Tagen, `null` fuer "nichts offen". */
-  fromDays: number | null;
-  toDays: number | null;
-  label: string;
-  devices: number;
-}
-
-/**
- * Eigene Klasse statt eines anonymen Objekttyps inline. Das Swagger-Plugin
- * kann ein Typliteral nicht aufloesen, laesst dann `type` weg — und Swagger
- * bricht beim Erzeugen des Dokuments mit "circular dependency" ab, wodurch das
- * Backend ueberhaupt nicht startet. Genau das hat `pnpm check:openapi` hier
- * gemeldet.
- */
-export class OsBuildCountDto {
-  osName: string | null;
-  osBuild: string | null;
-  devices: number;
-}
-
-export class PatchAgeReportDto {
-  buckets: PatchAgeBucketDto[];
-  osBuilds: OsBuildCountDto[];
-}
-
-export class ComplianceDeviceDto {
-  deviceId: string;
-  hostname: string;
-  adOu: string | null;
-  openSecurityUpdates: number;
-  oldestOpenDays: number | null;
-  lastSeenAt: string | null;
-  pendingReboot: boolean;
-}
-
-export class StaleAgentDto {
-  deviceId: string;
-  hostname: string;
-  adOu: string | null;
-  lastSeenAt: string | null;
-  daysSilent: number | null;
-  agentVersion: string | null;
-}
-
 export class MissingAgentDto {
   deviceId: string;
   hostname: string;
   adOu: string | null;
   osName: string | null;
   adDn: string | null;
-}
-
-export class TimeToPatchDto {
-  severity: string;
-  updates: number;
-  medianDays: number | null;
-  p90Days: number | null;
-}
-
-export class FailureGroupDto {
-  updateId: string;
-  kbArticle: string | null;
-  title: string;
-  hresult: number | null;
-  devices: number;
-  attempts: number;
 }
 
 export class TrendPointDto {
