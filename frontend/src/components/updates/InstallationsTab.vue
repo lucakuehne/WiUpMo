@@ -361,7 +361,7 @@ onBeforeUnmount(() => clearInterval(timer));
                           </TableCell>
                           <TableCell>{{ formatDateTime(job.notBefore) }}</TableCell>
                           <TableCell>{{ formatDateTime(job.completedAt) }}</TableCell>
-                          <TableCell>
+                          <TableCell class="min-w-56 whitespace-normal break-words">
                             <button
                               v-if="job.results && job.results.length > 0"
                               type="button"
@@ -390,7 +390,7 @@ onBeforeUnmount(() => clearInterval(timer));
                         </TableRow>
 
                         <TableRow v-if="expandedJobs.has(job.id)" class="bg-muted/30 hover:bg-muted/30">
-                          <TableCell :colspan="6" class="py-2">
+                          <TableCell :colspan="6" class="py-2 whitespace-normal break-words">
                             <InstallResultList :results="job.results ?? []" />
                           </TableCell>
                         </TableRow>

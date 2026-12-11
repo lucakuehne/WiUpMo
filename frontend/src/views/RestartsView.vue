@@ -266,7 +266,7 @@ onBeforeUnmount(() => clearInterval(timer));
                 <div>{{ formatDateTime(request.createdAt) }}</div>
                 <div class="text-muted-foreground text-xs">{{ request.createdBy }}</div>
               </TableCell>
-              <TableCell>
+              <TableCell class="whitespace-normal break-words">
                 <div>{{ request.reason ?? '—' }}</div>
                 <!-- Von keinem Menschen angefordert: Die Installation hat ihn mitbestellt. -->
                 <RouterLink
@@ -363,11 +363,11 @@ onBeforeUnmount(() => clearInterval(timer));
                             <span v-else class="text-muted-foreground">—</span>
                           </TableCell>
                           <TableCell>{{ formatDateTime(job.deadlineAt) }}</TableCell>
-                          <TableCell class="text-destructive text-xs">{{ job.error ?? '' }}</TableCell>
+                          <TableCell class="text-destructive text-xs whitespace-normal break-words">{{ job.error ?? '' }}</TableCell>
                         </TableRow>
 
                         <TableRow v-if="expandedJobs.has(job.id)" class="bg-muted/30 hover:bg-muted/30">
-                          <TableCell :colspan="7" class="py-2">
+                          <TableCell :colspan="7" class="py-2 whitespace-normal break-words">
                             <RestartEvents :events="job.events" />
                           </TableCell>
                         </TableRow>

@@ -44,6 +44,17 @@ async function step(name, fn) {
   }
 }
 
+/**
+ * Keine Tabelle breiter als ihr Platz: Sonst scrollt sie in sich, statt dass
+ * lange Texte umbrechen. Auf dem Desktop soll das nirgends vorkommen.
+ */
+async function assertNoTableScroll(page, where) {
+  const wide = await page.locator('[data-slot=table-container]').evaluateAll((boxes) =>
+    boxes.filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => box.scrollWidth - box.clientWidth),
+  );
+  if (wide.length > 0) throw new Error(`${where}: ${wide.length} Tabelle(n) zu breit, um ${wide.join(', ')} px`);
+}
+
 /** Ein Foto der ganzen Seite, fortlaufend nummeriert. */
 async function capture(page, name) {
   // Diagramme und Uebergaenge zur Ruhe kommen lassen.
@@ -248,6 +259,7 @@ await step('Installationsauftrag im Geraetedetail', async () => {
 
   await page.getByRole('tab', { name: /Installationen/ }).click();
   await page.locator('table tbody tr').first().waitFor({ timeout: 5_000 });
+  await assertNoTableScroll(page, 'Geraet, Installationen');
   await capture(page, 'geraet-installationen');
 });
 
@@ -376,6 +388,7 @@ await step('Installationen mit ihren Geraeten', async () => {
   // Die juengste Installation aus smoke.mjs hat den Neustart mitbestellt.
   await page.getByText('Neustart danach, falls nötig').first().waitFor({ timeout: 5_000 });
   await page.getByRole('columnheader', { name: 'Zuletzt angemeldet' }).first().waitFor({ timeout: 5_000 });
+  await assertNoTableScroll(page, 'Installationen');
   await capture(page, 'installationen');
 });
 
@@ -397,12 +410,14 @@ await step('Neustarts: Anforderung mit Geraeten, Geraet mit Verlauf und Dialog',
   await deviceLink.waitFor({ timeout: 10_000 });
   // Automatische Neustarts nach einer Installation stehen dabei, mit Verweis.
   await page.getByRole('link', { name: 'Automatisch nach der Installation' }).first().waitFor({ timeout: 5_000 });
+  await assertNoTableScroll(page, 'Neustarts');
   await capture(page, 'neustarts');
 
   // Das Geraet: Verlauf im eigenen Tab, und anfordern laesst sich ein neuer.
   await deviceLink.click();
   await page.getByRole('tab', { name: /^Neustarts/ }).click();
   await page.locator('table tbody tr', { hasText: /neu gestartet|abgebrochen/ }).first().waitFor({ timeout: 10_000 });
+  await assertNoTableScroll(page, 'Geraet, Neustarts');
   await capture(page, 'geraet-neustarts');
 
   await page.getByRole('button', { name: 'Neustart anfordern' }).click();

@@ -884,7 +884,7 @@ onMounted(load);
                     v-if="expandedUpdates.has(update.updateId)"
                     class="bg-muted/30 hover:bg-muted/30"
                   >
-                    <TableCell :colspan="7" class="py-2">
+                    <TableCell :colspan="7" class="py-2 whitespace-normal break-words">
                       <p
                         v-if="update.notCompletedByReboot"
                         class="text-destructive mb-2 pl-6 text-xs whitespace-normal"
@@ -928,7 +928,7 @@ onMounted(load);
         <TabsContent value="installs">
           <p class="text-muted-foreground mb-3 text-sm">
             Die Installationsaufträge dieses Geräts, neueste zuerst. Angelegt wird unter „Offene
-            Updates“; neu gestartet wird nie von selbst.
+            Updates“. Neu gestartet wird nur, wenn die Installation den Neustart mitbestellt hat.
           </p>
 
           <div class="rounded-md border">
@@ -978,7 +978,7 @@ onMounted(load);
                     </TableCell>
                     <TableCell>{{ formatDateTime(job.notBefore) }}</TableCell>
                     <TableCell>{{ formatDateTime(job.completedAt) }}</TableCell>
-                    <TableCell>
+                    <TableCell class="min-w-56 whitespace-normal break-words">
                       <button
                         v-if="job.results && job.results.length > 0"
                         type="button"
@@ -1008,7 +1008,7 @@ onMounted(load);
                   </TableRow>
 
                   <TableRow v-if="expandedInstalls.has(job.id)" class="bg-muted/30 hover:bg-muted/30">
-                    <TableCell :colspan="6" class="py-2">
+                    <TableCell :colspan="6" class="py-2 whitespace-normal break-words">
                       <InstallResultList :results="job.results ?? []" />
                     </TableCell>
                   </TableRow>
@@ -1055,7 +1055,7 @@ onMounted(load);
                       />
                     </TableCell>
                     <TableCell>{{ formatDateTime(job.createdAt) }}</TableCell>
-                    <TableCell>
+                    <TableCell class="whitespace-normal break-words">
                       <div>{{ job.reason ?? '—' }}</div>
                       <div v-if="job.installationId" class="text-muted-foreground text-xs">
                         Automatisch nach der Installation
@@ -1072,7 +1072,7 @@ onMounted(load);
                       <Badge variant="outline" :class="restartJobBadgeClass(job.state)">
                         {{ RESTART_JOB_STATE_LABELS[job.state] }}
                       </Badge>
-                      <div v-if="job.error" class="text-destructive mt-1 text-xs">{{ job.error }}</div>
+                      <div v-if="job.error" class="text-destructive mt-1 text-xs whitespace-normal break-words">{{ job.error }}</div>
                     </TableCell>
                     <TableCell class="text-sm">{{ job.lastUser ?? '—' }}</TableCell>
                     <TableCell class="tabular">{{ job.deferrals }}×</TableCell>
@@ -1080,7 +1080,7 @@ onMounted(load);
                   </TableRow>
 
                   <TableRow v-if="expandedRestarts.has(job.id)" class="bg-muted/30 hover:bg-muted/30">
-                    <TableCell :colspan="7" class="py-2">
+                    <TableCell :colspan="7" class="py-2 whitespace-normal break-words">
                       <RestartEvents :events="job.events" />
                     </TableCell>
                   </TableRow>
@@ -1121,7 +1121,7 @@ onMounted(load);
                     <span v-if="entry.kbArticle">KB{{ entry.kbArticle }}</span>
                     <span v-else class="text-muted-foreground">—</span>
                   </TableCell>
-                  <TableCell>{{ entry.title }}</TableCell>
+                  <TableCell class="whitespace-normal break-words">{{ entry.title }}</TableCell>
                 </TableRow>
               </TableBody>
             </Table>
@@ -1232,7 +1232,7 @@ onMounted(load);
                   </TableCell>
                   <TableCell>{{ formatDateTime(job.createdAt) }}</TableCell>
                   <TableCell>{{ formatDateTime(job.completedAt) }}</TableCell>
-                  <TableCell class="text-destructive text-xs">{{ job.error ?? '' }}</TableCell>
+                  <TableCell class="text-destructive text-xs whitespace-normal break-words">{{ job.error ?? '' }}</TableCell>
                 </TableRow>
               </TableBody>
             </Table>
@@ -1293,7 +1293,7 @@ onMounted(load);
                       {{ entry.level === 'error' ? 'Fehler' : 'Warnung' }}
                     </Badge>
                   </TableCell>
-                  <TableCell class="text-sm">{{ entry.message }}</TableCell>
+                  <TableCell class="text-sm whitespace-normal break-words">{{ entry.message }}</TableCell>
                 </TableRow>
               </TableBody>
             </Table>

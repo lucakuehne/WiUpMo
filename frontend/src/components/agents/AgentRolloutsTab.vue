@@ -380,7 +380,7 @@ onBeforeUnmount(() => clearInterval(timer));
                         </TableCell>
                         <TableCell>{{ formatDateTime(job.completedAt) }}</TableCell>
                         <TableCell
-                          class="text-xs"
+                          class="text-xs whitespace-normal break-words"
                           :class="isClosed(job) ? 'text-muted-foreground' : 'text-destructive'"
                         >
                           <template v-if="isSuperseded(job)">
