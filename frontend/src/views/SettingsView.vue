@@ -219,6 +219,7 @@ const restart = reactive<RestartSettings>({
   countdownMinutes: 10,
   promptText: 'Grund: {grund}',
   expiryDays: 7,
+  suspendBitLocker: true,
 });
 
 /** Der Text, wie ihn der Benutzer sähe — mit Beispielwerten. */
@@ -1380,8 +1381,23 @@ onMounted(load);
               </RestartRulesFields>
               <p class="text-muted-foreground text-xs">
                 Die Frist zählt ab der ersten Meldung. Ist niemand angemeldet, startet das Gerät
-                sofort neu; Server werden nie neu gestartet.
+                sofort neu — kurz nach dem Einschalten erst nach 10 Minuten, damit sich der Benutzer
+                anmelden kann und den Countdown sieht. Server werden nie neu gestartet.
               </p>
+
+              <div class="flex items-start gap-3">
+                <Switch id="r-bitlocker" v-model="restart.suspendBitLocker" class="mt-0.5" />
+                <div class="space-y-1">
+                  <Label for="r-bitlocker">BitLocker beim Neustart nach einer Installation aussetzen</Label>
+                  <p class="text-muted-foreground text-xs">
+                    Der Agent setzt BitLocker für genau einen Neustart aus: Das Gerät startet ohne PIN,
+                    danach schaltet Windows den Schutz selbst wieder ein, und der Agent prüft das. In dieser
+                    kurzen Zeit liegt der Schlüssel unverschlüsselt auf der Platte. Gilt nur für den
+                    automatischen Neustart nach einer Installation; bei allen anderen steht in der
+                    Meldung, dass der PIN nötig ist. Ab Agent 0.11.2.
+                  </p>
+                </div>
+              </div>
 
               <div class="space-y-1.5">
                 <Label for="r-prompt">Text der Meldung</Label>

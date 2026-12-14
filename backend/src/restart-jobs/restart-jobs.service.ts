@@ -408,8 +408,9 @@ export class RestartJobsService {
       [deviceId],
     );
 
-    const rows: Array<{ id: string; reason: string | null; settings: StoredRules }> = await this.dataSource.query(
-      `SELECT j.id, r.reason, r.settings
+    const rows: Array<{ id: string; reason: string | null; settings: StoredRules; installation_id: string | null }> =
+      await this.dataSource.query(
+      `SELECT j.id, r.reason, r.settings, r.installation_id
          FROM restart_jobs j
          JOIN restart_requests r ON r.id = j.request_id
         WHERE j.device_id = $1 AND j.state IN ('delivered', 'notified', 'deferred')
@@ -431,12 +432,31 @@ export class RestartJobsService {
       countdownMinutes: job.settings.countdownMinutes,
       promptText: promptTextFrom(job.settings),
       message: null,
+      // Nur beim Neustart nach einer Installation, mit den Regeln zum Zeitpunkt der Anforderung.
+      suspendBitLocker: job.installation_id !== null && job.settings.suspendBitLocker === true,
     };
   }
 
   /** Rueckmeldung des Agents. Nur eigene, offene Auftraege — kein Geraet schliesst fremde. */
   async reportResult(deviceId: string, dto: RestartResultDto): Promise<void> {
     const at = dto.at ?? new Date().toISOString();
+
+    // Nur ein Eintrag im Verlauf, auch nach dem Abschluss — etwa „BitLocker
+    // wieder aktiv“ nach dem Neustart. Bis zu zwei Wochen nach der Anlage.
+    if (dto.state === 'info') {
+      const noted = returnedRows(
+        await this.dataSource.query(
+          `UPDATE restart_jobs SET
+             events = events || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+                        'at', $3::timestamptz, 'state', 'info', 'note', $4::text)))
+           WHERE id = $1 AND device_id = $2 AND created_at > now() - interval '14 days'
+           RETURNING id`,
+          [dto.jobId, deviceId, at, dto.note ?? dto.error ?? null],
+        ),
+      );
+      if (noted.length === 0) throw new NotFoundException('Auftrag nicht gefunden.');
+      return;
+    }
 
     const rows = returnedRows(
       await this.dataSource.query(

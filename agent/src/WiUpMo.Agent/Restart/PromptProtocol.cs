@@ -28,6 +28,9 @@ public sealed class PromptRequest
 
     public int DeferralsLeft { get; init; }
 
+    /// <summary>Hinweis zu BitLocker unter dem Text, etwa zum PIN; null, wenn keiner noetig ist.</summary>
+    public string? Notice { get; init; }
+
     public List<PromptOption> Options { get; init; } = [];
 }
 

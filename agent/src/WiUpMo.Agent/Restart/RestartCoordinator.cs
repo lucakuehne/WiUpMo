@@ -33,12 +33,19 @@ public sealed class RestartCoordinator(
     BackendClient backend,
     DeviceIdentityStore identities,
     HostInspector host,
+    BitLockerGuard bitLocker,
     ILogger<RestartCoordinator> logger) : BackgroundService
 {
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(15);
 
     /// <summary>Wurde die Meldung ohne Antwort geschlossen, kommt sie nach dieser Zeit wieder.</summary>
     private static readonly TimeSpan Reprompt = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// So lange nach dem Systemstart wartet der Agent, bevor er ohne angemeldeten
+    /// Benutzer neu startet (ab 0.11.2) — Zeit, sich nach dem Einschalten anzumelden.
+    /// </summary>
+    private static readonly TimeSpan AfterBootGrace = TimeSpan.FromMinutes(10);
 
     /// <summary>Liess sich die Meldung nicht zeigen, der naechste Versuch.</summary>
     private static readonly TimeSpan LaunchRetry = TimeSpan.FromMinutes(5);
@@ -151,6 +158,9 @@ public sealed class RestartCoordinator(
 
     private async Task TickAsync(CancellationToken ct)
     {
+        // Nach einem Neustart, vor dem BitLocker ausgesetzt war: wieder aktiv?
+        await bitLocker.FollowUpAsync(backend, identities.TryLoad(), ct).ConfigureAwait(false);
+
         RestartState? state = Load();
         if (state is null)
         {
@@ -203,6 +213,18 @@ public sealed class RestartCoordinator(
 
         // Im Test gibt es niemanden, dem sich etwas zeigen liesse.
         IReadOnlyList<UserSession> sessions = options.SimulateRestart ? [] : UserSessions.List();
+
+        // Gerade erst eingeschaltet und noch niemand angemeldet: Wer den Rechner
+        // eben hochgefahren hat, meldet sich gleich an — und soll dann den
+        // Countdown sehen statt eines Neustarts am Anmeldebildschirm.
+        TimeSpan uptime = now - LastBoot();
+        if (sessions.Count == 0 && !options.SimulateRestart && uptime < AfterBootGrace)
+        {
+            state.NextPromptAt = now + (AfterBootGrace - uptime);
+            Save();
+            return;
+        }
+
         if (sessions.Count == 0)
         {
             await RestartAsync(state, user: null, "niemand angemeldet", ct).ConfigureAwait(false);
@@ -245,6 +267,7 @@ public sealed class RestartCoordinator(
             CountdownMinutes = Countdown(state.Request),
             DeferralsLeft = Math.Max(0, state.Request.MaxDeferrals - state.Deferrals),
             Options = choices,
+            Notice = bitLocker.PromptNotice(state.Request.SuspendBitLocker),
         };
 
         try
@@ -336,6 +359,16 @@ public sealed class RestartCoordinator(
     private async Task RestartAsync(RestartState state, string? user, string note, CancellationToken ct)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        // Nach einer Installation ohne PIN: BitLocker fuer genau diesen Neustart aussetzen.
+        bool suspended = false;
+        if (state.Request.SuspendBitLocker)
+        {
+            string bitLockerNote = bitLocker.SuspendForRestart(state.Request.JobId, options.SimulateRestart);
+            suspended = bitLockerNote.StartsWith("BitLocker für", StringComparison.Ordinal);
+            note = Limits.Truncate($"{note}; {bitLockerNote}", 256);
+        }
+
         state.RestartingAt = now;
         state.NextPromptAt = null;
         Report(state, "restarting", now, user: user, note: note);
@@ -368,6 +401,11 @@ public sealed class RestartCoordinator(
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
         {
             state.RestartingAt = null;
+            if (suspended)
+            {
+                bitLocker.ResumeNow();
+            }
+
             await FailAsync(state, $"Der Neustart liess sich nicht einleiten: {ex.Message}", ct).ConfigureAwait(false);
         }
     }

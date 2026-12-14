@@ -89,6 +89,8 @@ public static class RestartPromptApp
                 Final = final,
                 CountdownMinutes = request.CountdownMinutes,
                 DeferralsLeft = request.MaxDeferrals,
+                Notice = "Beim Neustart fragt der Computer nach Ihrem BitLocker-PIN. Bleiben Sie in der Nähe: "
+                         + "Für Updates startet Windows teils mehrmals neu, und ohne PIN fährt der Computer wieder herunter.",
                 Options = RestartCoordinator.Choices(request, now, now.AddHours(request.DeadlineHours)),
             },
             _ => { });

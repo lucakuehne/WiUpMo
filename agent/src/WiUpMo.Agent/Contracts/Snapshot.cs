@@ -415,13 +415,19 @@ public sealed class RestartRequest
 
     /// <summary>Bis 0.9.0: Zusatztext der IT unter dem Grund.</summary>
     public string? Message { get; init; }
+
+    /// <summary>
+    /// Ab 0.11.2: BitLocker vor dem Neustart fuer einen Neustart aussetzen — nur beim
+    /// Neustart nach einer Installation. Fehlt bei aelteren Backends: dann nicht.
+    /// </summary>
+    public bool SuspendBitLocker { get; init; }
 }
 
 public sealed class RestartResultRequest
 {
     public required string JobId { get; init; }
 
-    /// <summary><c>notified</c>, <c>deferred</c>, <c>restarting</c> oder <c>failed</c>.</summary>
+    /// <summary><c>notified</c>, <c>deferred</c>, <c>restarting</c>, <c>failed</c> oder <c>info</c> (nur ein Eintrag im Verlauf, ab 0.11.2).</summary>
     public required string State { get; init; }
 
     public DateTimeOffset? At { get; init; }

@@ -23,6 +23,8 @@ function describe(event: RestartEvent): string {
       return 'Verfallen, nicht abgeholt';
     case 'cancelled':
       return 'Abgebrochen';
+    case 'info':
+      return event.note ?? 'Hinweis';
     default:
       return event.state;
   }

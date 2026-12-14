@@ -354,6 +354,14 @@ export interface RestartSettings {
 
   /** Tage, bis ein nicht abgeholter Auftrag verfaellt. */
   expiryDays: number;
+
+  /**
+   * Beim Neustart nach einer Installation BitLocker fuer genau einen Neustart
+   * aussetzen (Agent ab 0.11.2): Das Geraet startet ohne PIN, danach schaltet
+   * Windows den Schutz selbst wieder ein. Waehrenddessen liegt der Schluessel
+   * unverschluesselt auf der Platte — ein kurzes Fenster, deshalb abschaltbar.
+   */
+  suspendBitLocker: boolean;
 }
 
 export const RESTART_LIMITS = {
@@ -377,6 +385,7 @@ export const DEFAULT_RESTART: RestartSettings = {
   countdownMinutes: 10,
   promptText: 'Grund: {grund}',
   expiryDays: 7,
+  suspendBitLocker: true,
 };
 
 /** Was der Agent ab 0.9.1 im Text der Meldung ersetzt. */

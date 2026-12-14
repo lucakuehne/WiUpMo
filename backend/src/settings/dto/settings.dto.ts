@@ -324,6 +324,11 @@ export class RestartSettingsDto {
   @Max(RESTART_LIMITS.expiryDays.max)
   @IsOptional()
   expiryDays?: number;
+
+  /** BitLocker beim Neustart nach einer Installation fuer einen Neustart aussetzen. */
+  @IsBoolean()
+  @IsOptional()
+  suspendBitLocker?: boolean;
 }
 
 export class RestartSettingsViewDto {
@@ -334,6 +339,7 @@ export class RestartSettingsViewDto {
   countdownMinutes: number;
   promptText: string;
   expiryDays: number;
+  suspendBitLocker: boolean;
 }
 
 /** Ansicht der AD-Einstellungen ohne das Passwort. */

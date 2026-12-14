@@ -254,6 +254,7 @@ internal static class Program
         builder.Services.AddSingleton<SelfUpdateService>();
         builder.Services.AddSingleton<WindowsUpdateInstaller>();
         builder.Services.AddSingleton<InstallJobRunner>();
+        builder.Services.AddSingleton<BitLockerGuard>();
         builder.Services.AddSingleton<RestartCoordinator>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<RestartCoordinator>());
         builder.Services.AddSingleton<AgentCycle>();

@@ -566,7 +566,7 @@ stehen unter Einstellungen → Betrieb und gelten so, wie sie beim Anlegen waren
 
 | Lage | Was passiert |
 |---|---|
-| Niemand angemeldet | Sofort neu starten. |
+| Niemand angemeldet | Sofort neu starten. Ab 0.11.2 erst 10 Minuten nach dem Systemstart: Wer den Rechner eben eingeschaltet hat, meldet sich in der Zeit an und bekommt die Meldung statt eines Neustarts am Anmeldebildschirm. |
 | Angemeldet, Sitzung getrennt | Dort lässt sich nichts zeigen. Die Frist läuft; die Meldung kommt, sobald jemand zurück ist, an ihrem Ende wird neu gestartet. |
 | Jemand aktiv | Meldung mit „Jetzt neu starten" und den Wahlen zum Verschieben. Sind die Verschiebungen aufgebraucht oder ist die Frist um, nur noch der letzte Countdown. |
 | Server | Abgelehnt mit Begründung — das Backend legt für Server gar keinen Auftrag an, der Agent prüft den Produkttyp ein zweites Mal. |
@@ -585,6 +585,25 @@ verlangt:
 - **Erledigt** ist der Auftrag mit jedem Systemstart nach dem Beginn der
   Installation, auch wenn das Gerät neu startet, bevor es den Auftrag abholt.
   Für den Agent selbst ändert sich nichts.
+
+#### BitLocker (ab 0.11.2)
+
+Beim Neustart nach einer Installation setzt der Agent BitLocker auf dem
+Systemlaufwerk für genau einen Neustart aus, wenn es unter Einstellungen →
+Betrieb → Neustarts eingeschaltet ist (Vorgabe an).
+- **Aussetzen:** Über WMI (`Win32_EncryptableVolume.DisableKeyProtectors`, `RebootCount = 1`),
+  unmittelbar vor `shutdown.exe`. Das Gerät startet ohne PIN; danach schaltet Windows den
+  Schutz selbst wieder ein.
+- **Nachkontrolle:** Was er ausgesetzt hat, merkt sich der Agent in
+  `bitlocker-suspended.json`. Nach dem Start prüft er, ob der Schutz wieder an ist, schaltet
+  ihn sonst selbst ein und meldet beides in den Verlauf des Auftrags (Rückmeldung `info`).
+- **Scheitert der Neustart** nach dem Aussetzen, schaltet er den Schutz sofort wieder ein.
+- **Im Verlauf** steht in der Notiz zu „startet neu“, ob ausgesetzt wurde oder warum nicht.
+- **Abwägung:** Solange der Schutz ausgesetzt ist, liegt der Schlüssel unverschlüsselt auf
+  der Platte — vom Einleiten des Neustarts bis Windows fertig ist.
+
+Die Meldung beim Benutzer sagt, ob nach dem Neustart der BitLocker-PIN nötig ist
+oder diesmal nicht. Sie tut das nur, wenn das Laufwerk mit TPM und PIN geschützt ist.
 
 Der Dienst läuft als LocalSystem in Sitzung 0 und kann selbst nichts zeigen. Er
 startet deshalb dieselbe EXE mit `--restart-prompt` im Konto des Benutzers, in

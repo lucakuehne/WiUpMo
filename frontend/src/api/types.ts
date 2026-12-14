@@ -522,6 +522,8 @@ export interface RestartSettings {
   /** Text der Meldung zwischen Überschrift und Frist, mit Platzhaltern. */
   promptText: string;
   expiryDays: number;
+  /** BitLocker beim Neustart nach einer Installation für einen Neustart aussetzen (Agent ab 0.11.2). */
+  suspendBitLocker: boolean;
 }
 
 /** Wie der Benutzer verschieben darf und wann spätestens neu gestartet wird. */

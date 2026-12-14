@@ -74,6 +74,8 @@ export class RestartRulesDto {
   deadlineHours: number;
   countdownMinutes: number;
   promptText: string;
+  /** Fehlt bei Anforderungen von vor 0.11.2: dann aus. */
+  suspendBitLocker?: boolean;
 }
 
 export class RestartRequestViewDto {
@@ -156,6 +158,12 @@ export class RestartRequestDto {
    * leer; aeltere Agents zeigen dann nur noch den Grund.
    */
   message: string | null;
+
+  /**
+   * Ab 0.11.2: BitLocker vor dem Neustart fuer einen Neustart aussetzen — nur
+   * beim Neustart nach einer Installation und wenn es eingeschaltet ist.
+   */
+  suspendBitLocker: boolean;
 }
 
 export class RestartResultDto {
@@ -164,10 +172,12 @@ export class RestartResultDto {
 
   /**
    * `notified`: dem Benutzer gezeigt, `deferred`: verschoben, `restarting`:
-   * eingeleitet, `failed`: ging nicht (etwa auf einem Server).
+   * eingeleitet, `failed`: ging nicht (etwa auf einem Server). `info`: nur ein
+   * Eintrag im Verlauf, ohne den Zustand zu aendern — auch nach dem Abschluss,
+   * etwa „BitLocker wieder aktiv“ nach dem Neustart (ab 0.11.2).
    */
-  @IsIn(['notified', 'deferred', 'restarting', 'failed'])
-  state: 'notified' | 'deferred' | 'restarting' | 'failed';
+  @IsIn(['notified', 'deferred', 'restarting', 'failed', 'info'])
+  state: 'notified' | 'deferred' | 'restarting' | 'failed' | 'info';
 
   /** Wann es auf dem Geraet geschah; ohne Angabe der Empfang. */
   @IsISO8601()

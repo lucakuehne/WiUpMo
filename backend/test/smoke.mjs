@@ -1106,6 +1106,12 @@ await step('Neustart-Regeln in den Einstellungen', async () => {
     [[60, 240], 8, 3, 24, 10, 'Grund: {grund}'],
   );
 
+  // BitLocker aussetzen: Vorgabe an, abschaltbar, nur Wahrheitswerte.
+  assert.equal(defaults.suspendBitLocker, true);
+  assert.equal((await api.put('/api/settings/restart', { suspendBitLocker: false })).suspendBitLocker, false);
+  assert.equal((await api.put('/api/settings/restart', { suspendBitLocker: true })).suspendBitLocker, true);
+  await api.request('PUT', '/api/settings/restart', { body: { suspendBitLocker: 'ja' }, expect: 400 });
+
   // Sortiert, ohne Doppel, Text getrimmt und mit einheitlichen Zeilenenden;
   // nicht Gesendetes bleibt.
   const promptText = 'Grund: {grund}\nFragen beantwortet der Service Desk.';
@@ -1151,6 +1157,7 @@ await step('Neustart: angefordert, gemeldet, verschoben, durch den Systemstart e
     snapshot({ hostInfo: { ...hostInfo, ...extra }, collectedAt: minutesAgo(minutes), available: [U.defender, U.late], pendingReboot: true });
   const delivered = (await checkin(agent, device.token, current(0.5))).restartRequest;
   assert.equal(delivered?.reason, 'Updates abschliessen');
+  assert.equal(delivered.suspendBitLocker, false, 'von Hand angefordert: BitLocker bleibt');
   assert.deepEqual(
     [delivered.maxDeferrals, delivered.promptText, delivered.message, delivered.deferralMinutes, delivered.nextMorningHour, delivered.deadlineHours, delivered.countdownMinutes],
     [2, 'Grund: {grund}\nFragen beantwortet der Service Desk.', null, [60, 240], 8, 24, 10],
@@ -1495,6 +1502,15 @@ await step('Neustart nach Installation: sofort angefordert, eine Anforderung je 
   const delivered = (await checkin(agent, a.token, snapshot({ hostInfo: a.info, collectedAt: minutesAgo(1), pendingReboot: true }))).restartRequest;
   assert.equal(delivered?.reason, 'Updates abschliessen');
   assert.equal(delivered.maxDeferrals, 3);
+  // Nach einer Installation: BitLocker fuer den Neustart aussetzen (Vorgabe an).
+  assert.equal(delivered.suspendBitLocker, true);
+
+  // Ein Hinweis landet nur im Verlauf, ohne den Zustand zu aendern — auch spaeter.
+  await agent.post('/api/agent/v1/restart-result', { jobId: delivered.jobId, state: 'info', note: 'BitLocker wieder aktiv' }, { token: a.token });
+  const [noted] = await api.get(`/api/restart-jobs?deviceId=${a.deviceId}`);
+  assert.equal(noted.events.at(-1).note, 'BitLocker wieder aktiv');
+  assert.equal(noted.state, 'delivered');
+  await agent.request('POST', '/api/agent/v1/restart-result', { body: { jobId: delivered.jobId, state: 'info', note: 'x' }, token: b.token, expect: 404 });
 });
 
 await step('Neustart nach Installation: nicht bestellt, schon neu gestartet, schon angefordert', async () => {

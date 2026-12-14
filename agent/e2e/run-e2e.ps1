@@ -397,7 +397,10 @@ try {
     @((Get-State).restartReports | Where-Object { $_.state -eq 'restarting' }).Count -gt 0
   } | Out-Null
   $restart = @((Get-State).restartReports | Where-Object { $_.state -eq 'restarting' })[0]
-  Assert-That ($restart.note -eq 'niemand angemeldet') "Begruendung: $($restart.note)"
+  # Ab 0.11.2 mit BitLocker: Der Runner hat keinen Schutz auf C: (oder keine BitLocker-Schnittstelle), also
+  # wird nichts ausgesetzt — die Notiz sagt warum. Ausgesetzt wird in der Simulation ohnehin nie.
+  Assert-That ($restart.note -like 'niemand angemeldet; BitLocker*') "Begruendung: $($restart.note)"
+  Assert-That ($restart.note -notlike '*für 1 Neustart ausgesetzt') 'In der Simulation nichts ausgesetzt'
   Assert-That (Test-Path (Join-Path $Data 'restart-simulated.txt')) 'Simulierter Neustart abgelegt'
   Assert-That (-not (Test-Path (Join-Path $Data 'restart.json'))) 'Auftrag danach abgelegt'
   Save-Evidence '5-neustart'

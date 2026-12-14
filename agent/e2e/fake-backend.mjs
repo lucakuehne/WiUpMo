@@ -114,6 +114,8 @@ function recordCheckin(snapshots) {
             deadlineHours: 1,
             countdownMinutes: 1,
             message: null,
+            // Ab 0.11.2: Auf dem Runner ohne BitLocker steht dann in der Notiz, warum nichts ausgesetzt wurde.
+            suspendBitLocker: true,
           }
         : null,
   };

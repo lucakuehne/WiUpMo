@@ -117,6 +117,12 @@ internal sealed class RestartPromptForm : Form
             content.Controls.Add(TextLabel(body, new Padding(0, 0, 0, 14)));
         }
 
+        // BitLocker: PIN noetig, oder diesmal nicht. Vom Dienst entschieden.
+        if (!string.IsNullOrWhiteSpace(request.Notice))
+        {
+            content.Controls.Add(TextLabel(request.Notice, new Padding(0, 0, 0, 14)));
+        }
+
         _deadline = RichText();
         content.Controls.Add(_deadline);
         string when = When(request.Deadline);
