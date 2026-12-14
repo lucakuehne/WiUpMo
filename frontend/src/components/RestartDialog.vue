@@ -132,7 +132,7 @@ async function submit(): Promise<void> {
         </DialogTitle>
         <DialogDescription>
           Ist niemand angemeldet, startet das Gerät gleich neu (kurz nach dem Einschalten erst nach
-          10 Minuten). Sonst erscheint beim Benutzer eine
+          5 Minuten). Sonst erscheint beim Benutzer eine
           Meldung mit „Jetzt neu starten" und der Möglichkeit zu verschieben. Server werden nicht neu
           gestartet.
         </DialogDescription>

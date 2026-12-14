@@ -45,7 +45,7 @@ public sealed class RestartCoordinator(
     /// So lange nach dem Systemstart wartet der Agent, bevor er ohne angemeldeten
     /// Benutzer neu startet (ab 0.11.2) — Zeit, sich nach dem Einschalten anzumelden.
     /// </summary>
-    private static readonly TimeSpan AfterBootGrace = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan AfterBootGrace = TimeSpan.FromMinutes(5);
 
     /// <summary>Liess sich die Meldung nicht zeigen, der naechste Versuch.</summary>
     private static readonly TimeSpan LaunchRetry = TimeSpan.FromMinutes(5);

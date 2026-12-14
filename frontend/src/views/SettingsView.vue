@@ -1381,7 +1381,7 @@ onMounted(load);
               </RestartRulesFields>
               <p class="text-muted-foreground text-xs">
                 Die Frist zählt ab der ersten Meldung. Ist niemand angemeldet, startet das Gerät
-                sofort neu — kurz nach dem Einschalten erst nach 10 Minuten, damit sich der Benutzer
+                sofort neu — kurz nach dem Einschalten erst nach 5 Minuten, damit sich der Benutzer
                 anmelden kann und den Countdown sieht. Server werden nie neu gestartet.
               </p>
 

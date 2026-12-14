@@ -566,7 +566,7 @@ stehen unter Einstellungen → Betrieb und gelten so, wie sie beim Anlegen waren
 
 | Lage | Was passiert |
 |---|---|
-| Niemand angemeldet | Sofort neu starten. Ab 0.11.2 erst 10 Minuten nach dem Systemstart: Wer den Rechner eben eingeschaltet hat, meldet sich in der Zeit an und bekommt die Meldung statt eines Neustarts am Anmeldebildschirm. |
+| Niemand angemeldet | Sofort neu starten. Ab 0.11.2 erst 5 Minuten nach dem Systemstart: Wer den Rechner eben eingeschaltet hat, meldet sich in der Zeit an und bekommt die Meldung statt eines Neustarts am Anmeldebildschirm. |
 | Angemeldet, Sitzung getrennt | Dort lässt sich nichts zeigen. Die Frist läuft; die Meldung kommt, sobald jemand zurück ist, an ihrem Ende wird neu gestartet. |
 | Jemand aktiv | Meldung mit „Jetzt neu starten" und den Wahlen zum Verschieben. Sind die Verschiebungen aufgebraucht oder ist die Frist um, nur noch der letzte Countdown. |
 | Server | Abgelehnt mit Begründung — das Backend legt für Server gar keinen Auftrag an, der Agent prüft den Produkttyp ein zweites Mal. |
