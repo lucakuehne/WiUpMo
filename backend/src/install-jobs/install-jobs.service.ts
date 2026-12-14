@@ -161,8 +161,8 @@ export class InstallJobsService {
       const [installation] = (await manager.query(
         `INSERT INTO update_installations
            (scope, update_ids, classifications, not_before, spread_minutes, requested_devices, created_by,
-            restart_after)
-         VALUES ($1, $2::uuid[], $3::text[], $4, $5, $6, $7, $8)
+            restart_after, suspend_bitlocker)
+         VALUES ($1, $2::uuid[], $3::text[], $4, $5, $6, $7, $8, $9)
          RETURNING id`,
         [
           dto.scope,
@@ -173,6 +173,7 @@ export class InstallJobsService {
           deviceIds.length,
           createdBy,
           dto.restartAfter ?? false,
+          dto.suspendBitLocker ?? null,
         ],
       )) as Array<{ id: string }>;
 
@@ -380,7 +381,7 @@ export class InstallJobsService {
               coalesce(sum(r.failed), 0)::int AS failed_updates,
               count(j.id) FILTER (WHERE r.reboot)::int AS reboot_devices,
               count(j.id) FILTER (WHERE ${AWAITING_REBOOT})::int AS awaiting_reboot,
-              max(j.completed_at) AS last_completed_at, i.restart_after,
+              max(j.completed_at) AS last_completed_at, i.restart_after, i.suspend_bitlocker,
               (SELECT rr.id FROM restart_requests rr WHERE rr.installation_id = i.id) AS restart_request_id
          FROM update_installations i
          LEFT JOIN update_install_jobs j ON j.installation_id = i.id
@@ -433,6 +434,7 @@ export class InstallJobsService {
         failedUpdates: Number(row.failed_updates),
         rebootDevices: Number(row.reboot_devices),
         restartAfter: row.restart_after as boolean,
+        suspendBitLocker: (row.suspend_bitlocker as boolean | null) ?? null,
         restartRequestId: (row.restart_request_id as string | null) ?? null,
         lastCompletedAt: iso(row.last_completed_at),
       })),
@@ -567,6 +569,7 @@ export class InstallJobsService {
         installation_id: string;
         started_at: Date;
         restart_after: boolean;
+        suspend_bitlocker: boolean | null;
         created_by: string;
       }>(
         await manager.query(
@@ -579,7 +582,7 @@ export class InstallJobsService {
             FROM update_installations i
            WHERE j.id = $1 AND j.device_id = $2 AND j.state IN ('delivered', 'running')
              AND i.id = j.installation_id
-           RETURNING j.id, j.installation_id, j.started_at, i.restart_after, i.created_by`,
+           RETURNING j.id, j.installation_id, j.started_at, i.restart_after, i.suspend_bitlocker, i.created_by`,
           [
             dto.jobId,
             deviceId,
@@ -603,6 +606,7 @@ export class InstallJobsService {
           deviceId,
           createdBy: job.created_by,
           startedAt: job.started_at,
+          suspendBitLocker: job.suspend_bitlocker,
         });
       }
     });

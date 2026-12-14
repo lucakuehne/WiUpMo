@@ -73,6 +73,14 @@ export class CreateInstallJobsDto {
   @IsBoolean()
   @IsOptional()
   restartAfter?: boolean;
+
+  /**
+   * BitLocker fuer diesen Neustart aussetzen, damit niemand die PIN eingeben
+   * muss. Ohne Angabe wie in den Einstellungen.
+   */
+  @IsBoolean()
+  @IsOptional()
+  suspendBitLocker?: boolean;
 }
 
 export class InstallPreviewRequestDto {
@@ -264,6 +272,9 @@ export class InstallationViewDto {
   rebootDevices: number;
   /** Ob danach automatisch neu gestartet wird. */
   restartAfter: boolean;
+  /** BitLocker fuer diesen Neustart aussetzen; `null`: wie in den Einstellungen (aeltere Installationen). */
+  @ApiProperty({ type: Boolean, nullable: true })
+  suspendBitLocker: boolean | null;
   /** Die Anforderung dieser Neustarts, sobald der erste noetig war. */
   restartRequestId: string | null;
   /** Der juengste Abschluss eines Auftrags, null solange keiner fertig ist. */

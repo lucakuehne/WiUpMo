@@ -107,6 +107,15 @@ export function columnHeader(column: ReportResultColumn): string {
 }
 
 /**
+ * Die Detailzeilen eines Ergebnisses — bei Gliederung ohne die Zwischensummen.
+ */
+export function detailRows(result: ReportResult): unknown[][] {
+  if (!result.levels) return result.rows;
+  const depth = result.columns.filter((c) => !c.measure).length;
+  return result.rows.filter((_, i) => result.levels![i] === depth);
+}
+
+/**
  * CSV wie der Export der Geräteliste: Semikolon mit `sep=`-Zeile und BOM, damit
  * Excel Spalten und Umlaute erkennt; ein führendes =, +, - oder @ wird
  * entschärft, sonst liest Excel eine Formel.
@@ -117,7 +126,8 @@ export function toCsv(result: ReportResult): string {
     return /[";\n\r]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
   };
   const header = result.columns.map((column) => escape(columnHeader(column))).join(';');
-  const lines = result.rows.map((row) =>
+  // Bei Gliederung die flachen Detailzeilen: In der Tabellenkalkulation lässt sich daraus alles neu gruppieren.
+  const lines = detailRows(result).map((row) =>
     row.map((value, index) => (value === null ? '' : escape(formatCell(value, result.columns[index])))).join(';'),
   );
   return `﻿sep=;\r\n${[header, ...lines].join('\r\n')}\r\n`;

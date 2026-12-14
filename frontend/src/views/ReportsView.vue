@@ -23,7 +23,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
-import { toCsv } from '@/report-format';
+import { detailRows, toCsv } from '@/report-format';
 
 /**
  * Auswertungen aus dem Baukasten: links die vorbereiteten und die
@@ -339,7 +339,7 @@ onMounted(async () => {
 
         <div v-if="result" class="space-y-2" :class="running ? 'opacity-60 transition-opacity' : ''">
           <p class="text-muted-foreground text-sm">
-            {{ result.rows.length }} {{ result.rows.length === 1 ? 'Zeile' : 'Zeilen' }}
+            {{ detailRows(result).length }} {{ detailRows(result).length === 1 ? 'Zeile' : 'Zeilen' }}
             <template v-if="result.truncated"> — abgeschnitten; mehr Zeilen unter „Höchstens Zeilen“ oder einen Filter.</template>
           </p>
           <ReportResultView :result="result" :definition="definition" @sort="sortBy" />

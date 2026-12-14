@@ -1394,7 +1394,8 @@ onMounted(load);
                     danach schaltet Windows den Schutz selbst wieder ein, und der Agent prüft das. In dieser
                     kurzen Zeit liegt der Schlüssel unverschlüsselt auf der Platte. Gilt nur für den
                     automatischen Neustart nach einer Installation; bei allen anderen steht in der
-                    Meldung, dass der PIN nötig ist. Ab Agent 0.11.2.
+                    Meldung, dass der PIN nötig ist. Ab Agent 0.11.2. Das ist die Vorbelegung: Beim
+                    Anlegen einer Installation lässt es sich für diesen Lauf ein- oder ausschalten.
                   </p>
                 </div>
               </div>

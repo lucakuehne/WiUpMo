@@ -435,6 +435,32 @@ await step('Auswertungs-Baukasten: Katalog, vorbereitete, eigene, Speichern', as
   const wsus = grouped.rows.find((r) => r[0] === 'WSUS');
   assert.ok(wsus && wsus[1] >= 1 && wsus[2] >= row.openUpdates, 'WSUS mit dem Testgeraet');
   assert.equal(grouped.deviceIds, null);
+  assert.equal(grouped.levels, null);
+
+  // Gegliedert: Summen je Status, Gesamt — die Summen rechnet die Datenbank.
+  const tree = await api.post('/api/report-builder/run', {
+    source: 'devices',
+    dimensions: [{ field: 'deviceStatus' }, { field: 'updateSource' }],
+    measures: [{ aggregate: 'count' }],
+    filters: [],
+    hierarchy: 1,
+  });
+  assert.equal(tree.hierarchy, 1);
+  assert.equal(tree.levels.length, tree.rows.length);
+  assert.equal(tree.levels[0], 0, 'Gesamt zuerst');
+  const detailSum = tree.rows.filter((_, i) => tree.levels[i] === 2).reduce((sum, r) => sum + r[2], 0);
+  const groupSum = tree.rows.filter((_, i) => tree.levels[i] === 1).reduce((sum, r) => sum + r[2], 0);
+  assert.equal(groupSum, tree.rows[0][2]);
+  assert.equal(detailSum, tree.rows[0][2]);
+  await api.request('POST', '/api/report-builder/run', {
+    body: { source: 'devices', dimensions: [{ field: 'deviceStatus' }], measures: [{ aggregate: 'count' }], filters: [], hierarchy: 1 },
+    expect: 400,
+  });
+
+  // Die Felder kommen mit Gruppe fuer die Auswahllisten.
+  const deviceFields = catalog.sources[0].fields;
+  assert.equal(deviceFields.find((f) => f.key === 'model').group, 'Hardware');
+  assert.ok(deviceFields.every((f) => f.group), 'jedes Feld hat eine Gruppe');
 
   // Unpassendes mit Meldung abgelehnt.
   await api.request('POST', '/api/report-builder/run', {
@@ -1315,6 +1341,15 @@ await step('Hardware: gemeldet, bleibt ohne neue Angaben stehen, Unbekanntes abg
   assert.deepEqual(detail.hardware?.memoryModules?.map((m) => [m.slot, m.type]), [['DIMM A', 'DDR5'], ['DIMM B', 'DDR5']]);
   assert.equal(new Date(detail.hardwareReportedAt).getTime(), new Date(first.collectedAt).getTime());
 
+  // In den Auswertungen wie in den Geraete-Details: „Lenovo“, die Modellreihe, die Nummer extra.
+  const hwReport = await api.post('/api/report-builder/run', {
+    source: 'devices',
+    dimensions: [{ field: 'manufacturer' }, { field: 'model' }, { field: 'modelNumber' }],
+    measures: [],
+    filters: [{ field: 'hostname', op: 'eq', value: hwHost.hostname }],
+  });
+  assert.deepEqual(hwReport.rows, [['Lenovo', 'ThinkPad T14 Gen 4', '21HD003LMZ']]);
+
   // Der naechste Check-in ohne Hardware: Die bisherige bleibt, samt Zeitpunkt.
   await checkin(agent, hwDevice.token, snapshot({ hostInfo: hwHost, collectedAt: minutesAgo(5) }));
   detail = await api.get(`/api/devices/${hwDevice.deviceId}`);
@@ -1520,8 +1555,8 @@ await step('Neustart nach Installation: nicht bestellt, schon neu gestartet, sch
     await checkin(agent, enrolled.token, snapshot({ hostInfo: info, collectedAt: minutesAgo(3), available: [U.late] }));
     return { ...enrolled, info };
   };
-  const install = async (device, restartAfter) => {
-    await api.post('/api/install-jobs', { deviceIds: [device.deviceId], scope: 'selected', updateIds: [lateCatalogId], restartAfter });
+  const install = async (device, restartAfter, extra = {}) => {
+    await api.post('/api/install-jobs', { deviceIds: [device.deviceId], scope: 'selected', updateIds: [lateCatalogId], restartAfter, ...extra });
     const { installRequest } = await checkin(agent, device.token, snapshot({ hostInfo: device.info, collectedAt: minutesAgo(2), available: [U.late] }));
     await agent.post('/api/agent/v1/install-result', { jobId: installRequest.jobId, state: 'running' }, { token: device.token });
     await agent.post(
@@ -1537,6 +1572,15 @@ await step('Neustart nach Installation: nicht bestellt, schon neu gestartet, sch
   const plainJob = await install(plain, false);
   assert.deepEqual([plainJob.restartAfter, plainJob.restart], [false, null]);
   assert.deepEqual(await api.get(`/api/restart-jobs?deviceId=${plain.deviceId}`), []);
+
+  // BitLocker je Installation: hier ausgeschaltet, obwohl die Einstellung es vorgibt.
+  const pin = await make('RSTP');
+  const pinJob = await install(pin, true, { suspendBitLocker: false });
+  const pinDelivered = (await checkin(agent, pin.token, snapshot({ hostInfo: pin.info, collectedAt: minutesAgo(1), pendingReboot: true })))
+    .restartRequest;
+  assert.equal(pinDelivered?.suspendBitLocker, false, 'je Installation ausgeschaltet');
+  const pinInstallation = (await api.get('/api/installations?limit=20')).items.find((i) => i.id === pinJob.installationId);
+  assert.equal(pinInstallation.suspendBitLocker, false);
 
   // Neu gestartet, bevor der Auftrag ankommt: erledigt, ohne Meldung beim Benutzer.
   const early = await make('RSTE');
@@ -1564,6 +1608,10 @@ await step('Neustart nach Installation: nicht bestellt, schon neu gestartet, sch
 
   await api.request('POST', '/api/install-jobs', {
     body: { deviceIds: [manual.deviceId], scope: 'selected', updateIds: [lateCatalogId], restartAfter: 'ja' },
+    expect: 400,
+  });
+  await api.request('POST', '/api/install-jobs', {
+    body: { deviceIds: [manual.deviceId], scope: 'selected', updateIds: [lateCatalogId], suspendBitLocker: 'ja' },
     expect: 400,
   });
 });

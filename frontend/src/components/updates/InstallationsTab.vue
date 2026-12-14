@@ -241,7 +241,9 @@ onBeforeUnmount(() => clearInterval(timer));
               <TableCell class="min-w-48 whitespace-normal break-words">
                 <div>{{ installScopeLabel(installation) }}</div>
                 <div v-if="installation.restartAfter" class="text-muted-foreground text-xs">
-                  Neustart danach, falls nötig
+                  Neustart danach, falls nötig<template v-if="installation.suspendBitLocker === true">
+                    · BitLocker ausgesetzt</template
+                  ><template v-else-if="installation.suspendBitLocker === false"> · mit BitLocker-PIN</template>
                 </div>
               </TableCell>
 

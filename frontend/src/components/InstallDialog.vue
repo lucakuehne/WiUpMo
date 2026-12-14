@@ -62,6 +62,8 @@ const timing = ref<'now' | 'later'>('now');
 const notBeforeLocal = ref('');
 const spreadMinutes = ref(15);
 const restartAfter = ref(true);
+/** Vorbelegt aus Einstellungen → Betrieb → Neustarts, hier je Installation änderbar. */
+const suspendBitLocker = ref(true);
 const expiryDays = ref<number | null>(null);
 
 /**
@@ -130,6 +132,7 @@ watch(
     notBeforeLocal.value = defaultLater();
     spreadMinutes.value = 15;
     restartAfter.value = true;
+    suspendBitLocker.value = true;
     error.value = null;
 
     // Beides nur zur Anzeige; fehlt es, lässt sich trotzdem anlegen.
@@ -149,6 +152,7 @@ watch(
     }
 
     if (settings.status === 'fulfilled') {
+      suspendBitLocker.value = settings.value.restart.suspendBitLocker !== false;
       const { deferralMinutes, nextMorningHour, maxDeferrals, deadlineHours, countdownMinutes } =
         settings.value.restart;
       restartRules.value = {
@@ -181,6 +185,7 @@ async function submit(): Promise<void> {
       notBefore: timing.value === 'later' ? new Date(notBeforeLocal.value).toISOString() : undefined,
       spreadMinutes: multiple.value ? spreadMinutes.value : undefined,
       restartAfter: restartAfter.value,
+      suspendBitLocker: restartAfter.value ? suspendBitLocker.value : undefined,
     });
 
     const skipped = [
@@ -327,8 +332,8 @@ async function submit(): Promise<void> {
           <div>
             <h3 id="restart-rules-title" class="font-medium">Regeln für diesen Neustart</h3>
             <p v-if="!RULES_EDITABLE" class="text-muted-foreground text-xs">
-              Noch nicht je Installation einstellbar — es gelten die Standardwerte unter
-              Einstellungen → Betrieb → Neustarts.
+              Verschieben und Frist noch nicht je Installation einstellbar — es gelten die Standardwerte
+              unter Einstellungen → Betrieb → Neustarts. BitLocker lässt sich unten je Lauf wählen.
             </p>
           </div>
           <RestartRulesFields
@@ -338,6 +343,24 @@ async function submit(): Promise<void> {
             :disabled="!RULES_EDITABLE"
           />
           <p v-else class="text-muted-foreground text-xs">Die Standardwerte liessen sich nicht laden.</p>
+
+          <label class="flex items-start gap-2">
+            <Checkbox
+              id="install-suspend-bitlocker"
+              class="mt-0.5"
+              :model-value="suspendBitLocker"
+              aria-describedby="install-bitlocker-hint"
+              @update:model-value="suspendBitLocker = $event === true"
+            />
+            <span>
+              <span class="font-medium">BitLocker für diesen Neustart aussetzen</span>
+              <span id="install-bitlocker-hint" class="text-muted-foreground block text-xs">
+                Das Gerät startet einmal ohne BitLocker-PIN; danach ist der Schutz sofort wieder aktiv.
+                Ausgeschaltet muss beim Neustart jemand die PIN eingeben. Vorbelegt aus
+                Einstellungen → Betrieb → Neustarts.
+              </span>
+            </span>
+          </label>
         </section>
 
         <p class="text-muted-foreground text-xs">

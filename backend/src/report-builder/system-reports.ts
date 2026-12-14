@@ -149,6 +149,7 @@ export const SYSTEM_REPORTS: readonly SystemReport[] = [
       ],
       filters: [ACTIVE, { field: 'model', op: 'notEmpty' }],
       sort: [{ column: 'm0', dir: 'desc' }],
+      hierarchy: 1,
     },
   },
   {

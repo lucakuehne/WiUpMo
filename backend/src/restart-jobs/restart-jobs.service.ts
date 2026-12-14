@@ -158,7 +158,15 @@ export class RestartJobsService {
    */
   async requestAfterInstall(
     manager: EntityManager,
-    install: { installJobId: string; installationId: string; deviceId: string; createdBy: string; startedAt: Date },
+    install: {
+      installJobId: string;
+      installationId: string;
+      deviceId: string;
+      createdBy: string;
+      startedAt: Date;
+      /** Wie bei der Installation gewaehlt; `null`: wie in den Einstellungen. */
+      suspendBitLocker?: boolean | null;
+    },
   ): Promise<void> {
     await this.cleanup(install.deviceId, manager);
 
@@ -194,7 +202,8 @@ export class RestartJobsService {
 
     let jobId = device.open_job;
     if (!jobId) {
-      const { expiryDays, ...rules } = await this.settings.getRestart();
+      const { expiryDays, ...defaults } = await this.settings.getRestart();
+      const rules = { ...defaults, suspendBitLocker: install.suspendBitLocker ?? defaults.suspendBitLocker };
 
       // Die erste Rueckmeldung legt die Anforderung an; gleichzeitige warten am
       // Index und finden sie danach.

@@ -12,6 +12,7 @@ import type {
   ReportFilterOp,
 } from '@/api/types';
 import MultiSelectFilter from '@/components/MultiSelectFilter.vue';
+import ReportFieldItems from '@/components/reports/ReportFieldItems.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -55,6 +56,10 @@ function change(mutate: (draft: ReportDefinition) => void): void {
     return s.column.startsWith('d') ? index < draft.dimensions.length : index < draft.measures.length;
   });
   if (draft.measures.length === 0 || draft.dimensions.length === 0) draft.chart = null;
+  // Eine Gliederung braucht Kennzahlen und lässt mindestens eine Spalte für die Zeilen.
+  const maxHierarchy = draft.measures.length > 0 ? Math.max(draft.dimensions.length - 1, 0) : 0;
+  if (draft.hierarchy && draft.hierarchy > maxHierarchy) draft.hierarchy = maxHierarchy;
+  if (!draft.hierarchy) delete draft.hierarchy;
   emit('update:modelValue', draft);
 }
 
@@ -189,6 +194,19 @@ function setChart(value: unknown): void {
   });
 }
 
+/** Die möglichen Gliederungen: nach der ersten Spalte, nach den ersten beiden … */
+const hierarchyOptions = computed(() => {
+  if (props.modelValue.measures.length === 0) return [];
+  const labels = props.modelValue.dimensions.map((d) => fieldOf(d.field)?.label ?? d.field);
+  return labels.slice(0, -1).map((_, i) => ({ value: String(i + 1), label: `Nach ${labels.slice(0, i + 1).join(' › ')}` }));
+});
+
+function setHierarchy(value: unknown): void {
+  change((d) => {
+    d.hierarchy = Number(value) || undefined;
+  });
+}
+
 function setLimit(value: string | number): void {
   const limit = asNumber(value);
   change((d) => {
@@ -213,6 +231,26 @@ function setLimit(value: string | number): void {
 
     <!-- Darstellung -->
     <section class="grid grid-cols-2 gap-3">
+      <div class="col-span-2 space-y-2">
+        <Label for="report-hierarchy">Gliederung</Label>
+        <Select
+          :model-value="String(modelValue.hierarchy ?? 0)"
+          :disabled="hierarchyOptions.length === 0"
+          @update:model-value="setHierarchy"
+        >
+          <SelectTrigger id="report-hierarchy" class="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="0">Keine — alle Zeilen flach</SelectItem>
+            <SelectItem v-for="o in hierarchyOptions" :key="o.value" :value="o.value">{{ o.label }}</SelectItem>
+          </SelectContent>
+        </Select>
+        <p class="text-muted-foreground text-xs">
+          <template v-if="hierarchyOptions.length === 0">Braucht eine Kennzahl und mindestens zwei Spalten.</template>
+          <template v-else>
+            Aufklappbare Ebenen mit Zwischensummen; die übrigen Spalten bleiben darunter flach.
+          </template>
+        </p>
+      </div>
       <div class="space-y-2">
         <Label for="report-chart">Diagramm</Label>
         <Select
@@ -258,7 +296,7 @@ function setLimit(value: string | number): void {
         >
           <SelectTrigger class="min-w-0 flex-1" :aria-label="`Spalte ${i + 1}`"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem v-for="f in fields" :key="f.key" :value="f.key">{{ f.label }}</SelectItem>
+            <ReportFieldItems :fields="fields" />
           </SelectContent>
         </Select>
         <Select
@@ -298,7 +336,7 @@ function setLimit(value: string | number): void {
           <span class="text-muted-foreground flex items-center gap-1.5"><Plus class="size-4" /> Spalte hinzufügen</span>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem v-for="f in fields" :key="f.key" :value="f.key">{{ f.label }}</SelectItem>
+          <ReportFieldItems :fields="fields" />
         </SelectContent>
       </Select>
     </section>
@@ -325,7 +363,7 @@ function setLimit(value: string | number): void {
         >
           <SelectTrigger class="min-w-0 flex-1" aria-label="Feld der Kennzahl"><SelectValue placeholder="Feld" /></SelectTrigger>
           <SelectContent>
-            <SelectItem v-for="f in fieldsFor(measure.aggregate)" :key="f.key" :value="f.key">{{ f.label }}</SelectItem>
+            <ReportFieldItems :fields="fieldsFor(measure.aggregate)" />
           </SelectContent>
         </Select>
         <span v-else class="text-muted-foreground flex-1 text-sm">{{ source?.rowLabel }}</span>
@@ -352,7 +390,7 @@ function setLimit(value: string | number): void {
         <Select :model-value="filter.field" @update:model-value="(v) => setFilterField(i, v)">
           <SelectTrigger class="w-56" :aria-label="`Filter ${i + 1}`"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem v-for="f in fields" :key="f.key" :value="f.key">{{ f.label }}</SelectItem>
+            <ReportFieldItems :fields="fields" />
           </SelectContent>
         </Select>
         <Select :model-value="filter.op" @update:model-value="(v) => setFilterOp(i, v)">
@@ -435,7 +473,7 @@ function setLimit(value: string | number): void {
           <span class="text-muted-foreground flex items-center gap-1.5"><Plus class="size-4" /> Filter hinzufügen</span>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem v-for="f in fields" :key="f.key" :value="f.key">{{ f.label }}</SelectItem>
+          <ReportFieldItems :fields="fields" />
         </SelectContent>
       </Select>
     </section>

@@ -17,6 +17,7 @@ import {
   ReportDefinitionError,
   SettingRef,
   buildReportQuery,
+  groupingDepth,
 } from './report-query.js';
 import { REPORT_SOURCES } from './report-sources.js';
 import { SYSTEM_REPORTS } from './system-reports.js';
@@ -68,13 +69,14 @@ export class ReportBuilderService {
         label: source.label,
         description: source.description,
         rowLabel: source.rowLabel,
-        fields: source.fields.map(({ key, label, type, unit, hint, options }) => ({
+        fields: source.fields.map(({ key, label, type, unit, hint, options, group }) => ({
           key,
           label,
           type,
           unit,
           hint,
           options,
+          group,
         })),
       })),
       aggregateTypes: Object.fromEntries(AGGREGATES.map((a) => [a, AGGREGATE_TYPES[a]])),
@@ -119,6 +121,12 @@ export class ReportBuilderService {
         built.columns.map((column) => present(row[column.key], column.type, built.optionLabels.get(column.key))),
       ),
       deviceIds: built.deviceColumn ? kept.map((row) => (row[built.deviceColumn!] as string | null) ?? null) : null,
+      levels: built.groupingColumn
+        ? kept.map((row) =>
+            groupingDepth(Number(row[built.groupingColumn!]), built.columns.filter((c) => !c.measure).length),
+          )
+        : null,
+      hierarchy: built.hierarchy,
       truncated,
     };
   }

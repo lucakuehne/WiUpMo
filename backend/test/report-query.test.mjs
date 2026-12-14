@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ReportDefinitionError, buildReportQuery } from '../dist/src/report-builder/report-query.js';
+import { ReportDefinitionError, buildReportQuery, groupingDepth } from '../dist/src/report-builder/report-query.js';
 import { SYSTEM_REPORTS } from '../dist/src/report-builder/system-reports.js';
 
 const settings = { staleAgentDays: 14, criticalOpenDays: 30 };
@@ -107,4 +107,33 @@ test('Jede System-Auswertung laesst sich bauen, jeder Parameter kommt im SQL vor
       assert.match(built.sql, new RegExp(`\\$${i + 1}(?!\\d)`), `${report.name}: $${i + 1} fehlt im SQL`);
     });
   }
+});
+
+test('Gliederung: Zwischensummen je Ebene per GROUPING SETS, Summen zuerst', () => {
+  const definition = {
+    source: 'devices',
+    dimensions: [{ field: 'manufacturer' }, { field: 'model' }, { field: 'osName' }],
+    measures: [{ aggregate: 'count' }],
+    filters: [],
+    hierarchy: 2,
+  };
+  const built = buildReportQuery(definition, settings);
+  assert.equal(built.hierarchy, 2);
+  assert.equal(built.groupingColumn, '_grouping');
+  assert.match(built.sql, /GROUP BY GROUPING SETS \(/);
+  // Detail, zwei Ebenen, Gesamt.
+  assert.match(built.sql, /, \(\)\)\nORDER BY/);
+  assert.match(built.sql, /ORDER BY "_grouping" DESC, "m0" DESC/);
+
+  assert.equal(groupingDepth(0, 3), 3);
+  assert.equal(groupingDepth(1, 3), 2);
+  assert.equal(groupingDepth(3, 3), 1);
+  assert.equal(groupingDepth(7, 3), 0);
+
+  const flat = buildReportQuery({ ...definition, hierarchy: 0 }, settings);
+  assert.doesNotMatch(flat.sql, /GROUPING/);
+  assert.equal(flat.groupingColumn, null);
+
+  assert.throws(() => buildReportQuery({ ...definition, hierarchy: 3 }, settings), ReportDefinitionError);
+  assert.throws(() => buildReportQuery({ ...definition, measures: [], hierarchy: 1 }, settings), ReportDefinitionError);
 });

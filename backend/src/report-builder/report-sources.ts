@@ -22,6 +22,8 @@ export interface ReportField {
   unit?: string;
   /** Kurze Erklaerung, wo die Angabe herkommt. */
   hint?: string;
+  /** Ueberschrift im Auswahlfeld, etwa „Hardware“. */
+  group?: string;
 }
 
 export interface ReportSource {
@@ -67,6 +69,28 @@ const UPDATE_SOURCE_OPTIONS = [
   { value: 'dual_scan', label: 'Dual Scan' },
   { value: 'unknown', label: 'unbekannt' },
 ];
+
+/**
+ * Hersteller und Modell wie am Geraet (frontend/src/hardware.ts): Das BIOS
+ * schreibt „LENOVO“ oder „Dell Inc.“, und bei Lenovo steht im Modell die
+ * Maschinentyp-Nummer (21HD003LMZ), der lesbare Name in der Produktfamilie —
+ * bei den uebrigen ist es umgekehrt.
+ */
+const MANUFACTURER_SQL = `CASE upper(trim(d.hardware->>'manufacturer'))
+    WHEN 'LENOVO' THEN 'Lenovo'
+    WHEN 'DELL INC.' THEN 'Dell'
+    WHEN 'HP' THEN 'HP'
+    WHEN 'HEWLETT-PACKARD' THEN 'HP'
+    WHEN 'MICROSOFT CORPORATION' THEN 'Microsoft'
+    WHEN 'ASUSTEK COMPUTER INC.' THEN 'ASUS'
+    WHEN 'FUJITSU CLIENT COMPUTING LIMITED' THEN 'Fujitsu'
+    WHEN 'FUJITSU' THEN 'Fujitsu'
+    WHEN 'ACER' THEN 'Acer'
+    ELSE d.hardware->>'manufacturer' END`;
+
+const MODEL_SQL = `CASE WHEN upper(trim(d.hardware->>'manufacturer')) = 'LENOVO'
+    THEN coalesce(d.hardware->>'family', d.hardware->>'model')
+    ELSE coalesce(d.hardware->>'model', d.hardware->>'family') END`;
 
 const days = (expr: string): string => `floor(extract(epoch FROM (${expr})) / 86400)::int`;
 
@@ -163,8 +187,21 @@ const DEVICES: ReportSource = {
     },
     { key: 'daysSinceCheckin', label: 'Tage seit Check-in', type: 'number', unit: 'Tage', sql: days('now() - d.last_seen_at') },
     { key: 'daysSinceBoot', label: 'Tage seit Neustart', type: 'number', unit: 'Tage', sql: days('now() - d.last_boot_at') },
-    { key: 'manufacturer', label: 'Hersteller', type: 'text', sql: `d.hardware->>'manufacturer'` },
-    { key: 'model', label: 'Modell', type: 'text', sql: `coalesce(d.hardware->>'family', d.hardware->>'model')` },
+    {
+      key: 'manufacturer',
+      label: 'Hersteller',
+      type: 'text',
+      sql: MANUFACTURER_SQL,
+      hint: 'Wie am Gerät: „Lenovo“ statt „LENOVO“, „Dell“ statt „Dell Inc.“.',
+    },
+    {
+      key: 'model',
+      label: 'Modell',
+      type: 'text',
+      sql: MODEL_SQL,
+      hint: 'Wie am Gerät: bei Lenovo die Produktfamilie, sonst das Modell.',
+    },
+    { key: 'modelNumber', label: 'Modellnummer (BIOS)', type: 'text', sql: `d.hardware->>'model'` },
     { key: 'chassis', label: 'Gerätetyp', type: 'text', sql: `d.hardware->>'chassis'` },
     {
       key: 'memoryGb',
@@ -392,7 +429,65 @@ const LOGONS: ReportSource = {
   ],
 };
 
-export const REPORT_SOURCES: readonly ReportSource[] = [DEVICES, DEVICE_UPDATES, INSTALL_JOBS, RESTART_JOBS, LOGONS];
+/**
+ * Ueberschriften im Auswahlfeld. Was hier nicht steht, kommt unter die
+ * Ueberschrift der Quelle selbst — Auftrag, Update, Anmeldung.
+ */
+const FIELD_GROUPS: Record<string, string> = {
+  hostname: 'Gerät',
+  deviceId: 'Gerät',
+  deviceStatus: 'Gerät',
+  hasAgent: 'Gerät',
+  adOu: 'Gerät',
+  lastLogonUser: 'Gerät',
+  enrolledAt: 'Gerät',
+  osName: 'Betriebssystem und Agent',
+  osVersion: 'Betriebssystem und Agent',
+  osBuild: 'Betriebssystem und Agent',
+  agentVersion: 'Betriebssystem und Agent',
+  updateSource: 'Betriebssystem und Agent',
+  lastSeenAt: 'Check-in und Neustart',
+  daysSinceCheckin: 'Check-in und Neustart',
+  lastBootAt: 'Check-in und Neustart',
+  daysSinceBoot: 'Check-in und Neustart',
+  pendingReboot: 'Check-in und Neustart',
+  openUpdates: 'Offene Updates',
+  openSecurityUpdates: 'Offene Updates',
+  patchAgeDays: 'Offene Updates',
+  patchAgeBucket: 'Offene Updates',
+  oldestSecurityOpenDays: 'Offene Updates',
+  manufacturer: 'Hardware',
+  model: 'Hardware',
+  modelNumber: 'Hardware',
+  chassis: 'Hardware',
+  memoryGb: 'Hardware',
+  processor: 'Hardware',
+  tpmVersion: 'Hardware',
+  secureBoot: 'Hardware',
+  bitLockerSystem: 'Hardware',
+};
+
+const SOURCE_GROUPS: Record<string, string> = {
+  devices: 'Gerät',
+  deviceUpdates: 'Update',
+  installJobs: 'Installationsauftrag',
+  restartJobs: 'Neustart-Auftrag',
+  logons: 'Anmeldung',
+};
+
+/** Die Felder nach Ueberschrift beisammen, die Ueberschriften in der Reihenfolge ihres ersten Feldes. */
+function withGroups(source: ReportSource): ReportSource {
+  const fields = source.fields.map((field) => ({
+    ...field,
+    group: field.group ?? FIELD_GROUPS[field.key] ?? SOURCE_GROUPS[source.key],
+  }));
+  const order = [...new Set(fields.map((f) => f.group))];
+  return { ...source, fields: [...fields].sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)) };
+}
+
+export const REPORT_SOURCES: readonly ReportSource[] = [DEVICES, DEVICE_UPDATES, INSTALL_JOBS, RESTART_JOBS, LOGONS].map(
+  withGroups,
+);
 
 export function sourceOf(key: string): ReportSource | undefined {
   return REPORT_SOURCES.find((source) => source.key === key);

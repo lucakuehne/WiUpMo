@@ -21,6 +21,7 @@ import { RestartAfterInstall1794614400000 } from '../../migrations/1794614400000
 import { SessionLogons1794700800000 } from '../../migrations/1794700800000-SessionLogons.js';
 import { LastUpdateScan1794787200000 } from '../../migrations/1794787200000-LastUpdateScan.js';
 import { SavedReports1794873600000 } from '../../migrations/1794873600000-SavedReports.js';
+import { InstallSuspendBitLocker1794960000000 } from '../../migrations/1794960000000-InstallSuspendBitLocker.js';
 import { ALL_ENTITIES } from './entities/index.js';
 
 /**
@@ -85,6 +86,7 @@ export const dataSourceOptions: DataSourceOptions = {
     SessionLogons1794700800000,
     LastUpdateScan1794787200000,
     SavedReports1794873600000,
+    InstallSuspendBitLocker1794960000000,
   ],
   migrationsTableName: 'schema_migrations',
 

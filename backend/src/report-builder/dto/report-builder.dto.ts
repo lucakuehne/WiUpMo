@@ -133,6 +133,13 @@ export class ReportDefinitionDto {
   @IsOptional()
   @ApiProperty({ type: () => ReportChartDto, nullable: true, required: false })
   chart?: ReportChartDto | null;
+
+  /** Gliederung: die ersten so vielen Spalten als aufklappbare Ebenen; 0 = flach. */
+  @IsInt()
+  @Min(0)
+  @Max(19)
+  @IsOptional()
+  hierarchy?: number;
 }
 
 // --- Ergebnis --------------------------------------------------------------------
@@ -162,6 +169,16 @@ export class ReportResultDto {
   @ApiProperty({ type: [String], nullable: true })
   deviceIds: Array<string | null> | null;
 
+  /**
+   * Bei Gliederung je Zeile die Ebene: wie viele der ersten Spalten gruppiert
+   * sind (0 = Gesamt, Anzahl Spalten = Detailzeile); sonst `null`.
+   */
+  @ApiProperty({ type: [Number], nullable: true })
+  levels: number[] | null;
+
+  /** Gliederung: so viele Ebenen; 0 = flach. */
+  hierarchy: number;
+
   /** Mehr Zeilen, als die Grenze zulaesst. */
   truncated: boolean;
 }
@@ -181,6 +198,8 @@ export class ReportFieldDto {
   unit?: string;
   hint?: string;
   options?: ReportFieldOptionDto[];
+  /** Ueberschrift im Auswahlfeld. */
+  group?: string;
 }
 
 export class ReportSourceDto {

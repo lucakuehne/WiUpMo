@@ -83,6 +83,12 @@ export interface ReportDefinition {
   sort?: ReportSort[];
   limit?: number;
   chart?: { type: ChartType } | null;
+  /**
+   * Gliederung: Die ersten so vielen Spalten werden zu aufklappbaren Ebenen
+   * mit Zwischensummen (z. B. Hersteller › Modelle). 0 oder fehlend: flach.
+   * Nur mit Kennzahlen, und mindestens eine Spalte bleibt fuer die Zeilen.
+   */
+  hierarchy?: number;
 }
 
 export const DEFAULT_LIMIT = 1000;
@@ -154,6 +160,18 @@ export interface BuiltQuery {
   limit: number;
   /** In der Einzelliste: die Spalte mit der Geraete-Kennung, fuer Verweise. */
   deviceColumn: string | null;
+  /** Gliederung: so viele Ebenen; 0 = flach. */
+  hierarchy: number;
+  /** Bei Gliederung die Spalte mit der Gruppierungs-Maske (GROUPING()). */
+  groupingColumn: string | null;
+}
+
+/**
+ * Aus der Maske von GROUPING(d0 … dn-1) die Ebene: wie viele der ersten
+ * Spalten die Zeile gruppiert. n = Detailzeile, 0 = Gesamtsumme.
+ */
+export function groupingDepth(mask: number, dimensionCount: number): number {
+  return dimensionCount - Math.round(Math.log2(Number(mask) + 1));
 }
 
 /** Nur fuer Werte aus der Feldliste — nie fuer Eingaben. */
@@ -378,6 +396,28 @@ export function buildReportQuery(definition: ReportDefinition, settings: Record<
           ? [`"m0" DESC NULLS LAST`]
           : [];
 
+  const hierarchy = Math.trunc(definition.hierarchy ?? 0);
+  if (hierarchy !== 0) {
+    if (detail) throw new ReportDefinitionError('Eine Gliederung braucht mindestens eine Kennzahl.');
+    if (!(hierarchy >= 1 && hierarchy < dimensions.length)) {
+      throw new ReportDefinitionError('Gliederung: Unter der letzten Ebene muss mindestens eine Spalte bleiben.');
+    }
+  }
+  // Mit Gliederung rechnet die Datenbank die Zwischensummen selbst (GROUPING
+  // SETS) — so stimmen auch Median und „Anzahl verschiedener“, die sich nicht
+  // aus den Detailzeilen aufaddieren lassen. Die Summenzeilen kommen zuerst,
+  // damit eine abgeschnittene Liste nie eine Summe verliert.
+  const groupingColumn = hierarchy > 0 ? '_grouping' : null;
+  const groupSets = groupingColumn
+    ? [groupBy, ...Array.from({ length: hierarchy + 1 }, (_, i) => groupBy.slice(0, hierarchy - i))]
+        .map((set) => `(${set.join(', ')})`)
+        .join(', ')
+    : null;
+  if (groupingColumn) {
+    select.push(`GROUPING(${groupBy.join(', ')}) AS "${groupingColumn}"`);
+    order.unshift(`"${groupingColumn}" DESC`);
+  }
+
   const limit = Math.min(Math.max(Math.trunc(definition.limit ?? DEFAULT_LIMIT), 1), MAX_LIMIT);
 
   const sql = [
@@ -385,7 +425,11 @@ export function buildReportQuery(definition: ReportDefinition, settings: Record<
     `SELECT ${select.join(',\n       ')}`,
     `FROM ${source.from}`,
     where.length > 0 ? `WHERE ${where.join('\n  AND ')}` : '',
-    !detail && groupBy.length > 0 ? `GROUP BY ${groupBy.join(', ')}` : '',
+    groupSets
+      ? `GROUP BY GROUPING SETS (${groupSets})`
+      : !detail && groupBy.length > 0
+        ? `GROUP BY ${groupBy.join(', ')}`
+        : '',
     order.length > 0 ? `ORDER BY ${order.join(', ')}` : '',
     // Eine Zeile mehr: So zeigt sich, dass abgeschnitten wurde.
     `LIMIT ${limit + 1}`,
@@ -393,5 +437,5 @@ export function buildReportQuery(definition: ReportDefinition, settings: Record<
     .filter(Boolean)
     .join('\n');
 
-  return { sql, params: params.values, columns, optionLabels, limit, deviceColumn };
+  return { sql, params: params.values, columns, optionLabels, limit, deviceColumn, hierarchy, groupingColumn };
 }

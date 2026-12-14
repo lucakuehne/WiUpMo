@@ -250,6 +250,12 @@ await step('Installationsauftrag im Geraetedetail', async () => {
     if ((await maxField.inputValue()) !== String(defaults.maxDeferrals)) {
       throw new Error(`Verschiebungen zeigen ${await maxField.inputValue()} statt ${defaults.maxDeferrals}`);
     }
+    // BitLocker aussetzen: aus den Einstellungen vorbelegt und je Lauf änderbar.
+    const bitLocker = page.getByRole('checkbox', { name: /BitLocker für diesen Neustart aussetzen/ });
+    if (await bitLocker.isDisabled()) throw new Error('BitLocker aussetzen ist im Installationsdialog gesperrt');
+    if ((await bitLocker.getAttribute('aria-checked')) !== String(defaults.suspendBitLocker)) {
+      throw new Error('BitLocker aussetzen entspricht nicht der Einstellung');
+    }
     await capture(page, 'geraet-installieren-typen');
     await page.getByRole('button', { name: 'Aufträge anlegen' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 });
@@ -466,6 +472,25 @@ await step('Auswertungen: vorbereitete mit Diagramm, neue im Baukasten', async (
   await page.getByRole('button', { name: /Aufbau:/ }).click();
   await page.getByRole('heading', { name: 'Kennzahlen' }).waitFor({ timeout: 5_000 });
   await capture(page, 'auswertungen-aufbau');
+
+  // Gegliedert: Hersteller zum Aufklappen, darunter die Modelle (Testgerät: Lenovo ThinkPad).
+  await page.goto(`${base}/reports?report=system:hardware-models`);
+  await page.getByRole('button', { name: 'Alle aufklappen' }).waitFor({ timeout: 15_000 });
+  const lenovo = page.locator('table tbody tr', { hasText: 'Lenovo' }).first();
+  await lenovo.waitFor({ timeout: 10_000 });
+  if (await page.getByText('ThinkPad T14 Gen 4').isVisible()) throw new Error('Gliederung nicht zugeklappt');
+  await lenovo.getByRole('button', { name: 'Aufklappen' }).click();
+  await page.getByText('ThinkPad T14 Gen 4').first().waitFor({ timeout: 5_000 });
+  await page.getByRole('cell', { name: 'Gesamt' }).waitFor({ timeout: 5_000 });
+  await assertNoTableScroll(page, 'Auswertung gegliedert');
+  await capture(page, 'auswertungen-gegliedert');
+
+  // Die Felder stehen im Auswahlfeld unter Überschriften.
+  await page.getByRole('button', { name: /Aufbau:/ }).click();
+  await page.getByRole('combobox', { name: 'Spalte hinzufügen' }).click();
+  await page.getByRole('group').filter({ hasText: 'Hardware' }).getByRole('option', { name: 'Modellnummer (BIOS)' }).waitFor({ timeout: 5_000 });
+  await capture(page, 'auswertungen-feldgruppen');
+  await page.keyboard.press('Escape');
 
   // Eine neue fängt beim Aufbau an, mit einer Liste der Geräte.
   await page.getByRole('button', { name: 'Neue Auswertung' }).click();

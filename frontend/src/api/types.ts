@@ -724,6 +724,8 @@ export interface Installation {
   rebootDevices: number;
   /** Ob danach automatisch neu gestartet wird. */
   restartAfter: boolean;
+  /** BitLocker für diesen Neustart aussetzen; `null`: wie in den Einstellungen. */
+  suspendBitLocker: boolean | null;
   /** Die Anforderung dieser Neustarts, sobald der erste nötig war. */
   restartRequestId: string | null;
   lastCompletedAt: string | null;
@@ -865,6 +867,8 @@ export interface ReportField {
   unit?: string;
   hint?: string;
   options?: { value: string; label: string }[];
+  /** Überschrift im Auswahlfeld, etwa „Hardware“. */
+  group?: string;
 }
 
 export interface ReportSource {
@@ -916,6 +920,8 @@ export interface ReportDefinition {
   sort?: ReportSort[];
   limit?: number;
   chart?: { type: ReportChartType } | null;
+  /** Gliederung: die ersten so vielen Spalten als aufklappbare Ebenen; 0 oder fehlend = flach. */
+  hierarchy?: number;
 }
 
 export interface ReportResultColumn {
@@ -934,6 +940,9 @@ export interface ReportResult {
   rows: unknown[][];
   /** In der Einzelliste je Zeile das Gerät. */
   deviceIds: (string | null)[] | null;
+  /** Bei Gliederung je Zeile die Ebene: 0 = Gesamt, Anzahl Spalten = Detailzeile. */
+  levels: number[] | null;
+  hierarchy: number;
   truncated: boolean;
 }
 
