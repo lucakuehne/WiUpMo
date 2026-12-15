@@ -391,8 +391,25 @@ try {
   # "neu gestartet" - an Stelle des Neustarts legt der Agent eine Datei ab.
 
   Write-Step 'Neustart auf Anforderung (simuliert)'
-  Invoke-RestMethod -Method Post "$Backend/control/restart" | Out-Null
-  Restart-Agent
+  $restartJob = Invoke-RestMethod -Method Post "$Backend/control/restart"
+  # Ab 0.11.3: Den Auftrag hat schon ein aelterer Agent angenommen und ohne
+  # "BitLocker aussetzen" gespeichert - wie bei einem Agent-Update mitten im
+  # Neustart nach einer Installation. Der neue nimmt die Angaben aus dem
+  # naechsten Check-in, statt beim gespeicherten Stand zu bleiben.
+  Wait-Until 'Dienst angehalten' 120 {
+    if ((Get-ServiceState) -eq 'Running') { & sc.exe stop $ServiceName | Out-Null }
+    (Get-ServiceState) -eq 'Stopped'
+  } | Out-Null
+  $olderState = @{
+    request    = @{ jobId = $restartJob.jobId; reason = 'Ende-zu-Ende-Test'; deferralMinutes = @(60); maxDeferrals = 1; deadlineHours = 1; countdownMinutes = 1 }
+    receivedAt = (Get-Date).ToUniversalTime().ToString('o')
+    deferrals  = 0
+    closed     = $false
+    unreported = @()
+  }
+  [IO.File]::WriteAllText((Join-Path $Data 'restart.json'), ($olderState | ConvertTo-Json -Depth 5))
+  & sc.exe start $ServiceName | Out-Null
+  Wait-Until 'Dienst laeuft' 90 { (Get-ServiceState) -eq 'Running' } | Out-Null
   Wait-Until 'Neustart eingeleitet und gemeldet' 180 {
     @((Get-State).restartReports | Where-Object { $_.state -eq 'restarting' }).Count -gt 0
   } | Out-Null

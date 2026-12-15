@@ -64,6 +64,14 @@ public sealed class RestartCoordinator(
     private PromptSession? _prompt;
 
     /// <summary>
+    /// Ob das Backend den gespeicherten Auftrag seit dem Start dieses Prozesses
+    /// bestaetigt hat. Vorher wird nichts gezeigt und nicht neu gestartet: Der
+    /// Stand auf der Platte kann von einem Vorgaenger-Agent stammen oder der
+    /// Auftrag inzwischen weggefallen sein.
+    /// </summary>
+    private bool _confirmed;
+
+    /// <summary>
     /// Uebernimmt den Auftrag aus der juengsten Check-in-Antwort. Fehlt er, ist er
     /// im Backend weggefallen — abgebrochen, verfallen oder durch einen Neustart
     /// des Benutzers erledigt —, und eine offene Meldung schliesst sich.
@@ -87,6 +95,23 @@ public sealed class RestartCoordinator(
                 return;
             }
 
+            if (state is { RestartingAt: null, Closed: false } && state.Request.JobId == request.JobId)
+            {
+                // Derselbe Auftrag kommt mit jedem Check-in. Seine Angaben gelten in der
+                // jeweils juengsten Fassung: Hat ein Vorgaenger-Agent den Stand vor einem
+                // Update gespeichert, fehlt ihm sonst, was er nicht kannte — etwa
+                // „BitLocker aussetzen“, und der Neustart verlangte doch den PIN.
+                if (!SameRequest(state.Request, request))
+                {
+                    state.Request = request;
+                    Save();
+                    logger.LogInformation("Neustart-Auftrag {Auftrag} mit neuen Angaben uebernommen.", request.JobId);
+                }
+
+                _confirmed = true;
+                return;
+            }
+
             if (state is not null && (state.Request.JobId == request.JobId || state.RestartingAt is not null))
             {
                 return;
@@ -94,6 +119,7 @@ public sealed class RestartCoordinator(
 
             ClosePrompt();
             _state = new RestartState { Request = request, ReceivedAt = DateTimeOffset.UtcNow };
+            _confirmed = true;
             Save();
             logger.LogInformation("Neustart-Auftrag {Auftrag} angenommen.", request.JobId);
         }
@@ -189,6 +215,12 @@ public sealed class RestartCoordinator(
                 await FailAsync(state, "Der Neustart wurde eingeleitet, ist aber nicht erfolgt.", ct).ConfigureAwait(false);
             }
 
+            return;
+        }
+
+        // Erst nach dem ersten Check-in dieses Prozesses: mit den Angaben des Backends.
+        if (!_confirmed)
+        {
             return;
         }
 
@@ -581,6 +613,18 @@ public sealed class RestartCoordinator(
     }
 
     private void Save() => _state?.Save(paths.RestartStatePath);
+
+    private static bool SameRequest(RestartRequest a, RestartRequest b) =>
+        a.JobId == b.JobId
+        && a.Reason == b.Reason
+        && a.DeferralMinutes.SequenceEqual(b.DeferralMinutes)
+        && a.NextMorningHour == b.NextMorningHour
+        && a.MaxDeferrals == b.MaxDeferrals
+        && a.DeadlineHours == b.DeadlineHours
+        && a.CountdownMinutes == b.CountdownMinutes
+        && a.PromptText == b.PromptText
+        && a.Message == b.Message
+        && a.SuspendBitLocker == b.SuspendBitLocker;
 
     private void Drop()
     {

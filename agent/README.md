@@ -589,8 +589,8 @@ verlangt:
 #### BitLocker (ab 0.11.2)
 
 Beim Neustart nach einer Installation setzt der Agent BitLocker auf dem
-Systemlaufwerk für genau einen Neustart aus, wenn es unter Einstellungen →
-Betrieb → Neustarts eingeschaltet ist (Vorgabe an).
+Systemlaufwerk für genau einen Neustart aus, wenn es für die Installation
+gewählt ist (vorbelegt aus Einstellungen → Betrieb → Neustarts, Vorgabe an).
 - **Aussetzen:** Über WMI (`Win32_EncryptableVolume.DisableKeyProtectors`, `RebootCount = 1`),
   unmittelbar vor `shutdown.exe`. Das Gerät startet ohne PIN; danach schaltet Windows den
   Schutz selbst wieder ein.
@@ -599,6 +599,10 @@ Betrieb → Neustarts eingeschaltet ist (Vorgabe an).
   ihn sonst selbst ein und meldet beides in den Verlauf des Auftrags (Rückmeldung `info`).
 - **Scheitert der Neustart** nach dem Aussetzen, schaltet er den Schutz sofort wieder ein.
 - **Im Verlauf** steht in der Notiz zu „startet neu“, ob ausgesetzt wurde oder warum nicht.
+- **Agent-Update mitten im Auftrag (ab 0.11.3):** Die Angaben des Auftrags gelten in der Fassung
+  des jüngsten Check-ins, nicht in der gespeicherten des Vorgängers — der kannte „aussetzen“
+  vielleicht noch nicht. Nach dem Start eines Agents wird erst nach dem ersten Check-in gezeigt
+  oder neu gestartet.
 - **Abwägung:** Solange der Schutz ausgesetzt ist, liegt der Schlüssel unverschlüsselt auf
   der Platte — vom Einleiten des Neustarts bis Windows fertig ist.
 
